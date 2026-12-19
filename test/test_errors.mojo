@@ -3,6 +3,7 @@ from floki.session import Session
 from floki.timeout import Timeout
 from mojo_curl.easy import Result
 from std.testing import TestSuite, assert_equal, assert_false, assert_true
+from harness import run_suite
 
 
 # def test_request_error_writes_message() raises -> None:
@@ -44,4 +45,4 @@ def test_timeout_raises_timeout_error() raises -> None:
 
 
 def main() raises -> None:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

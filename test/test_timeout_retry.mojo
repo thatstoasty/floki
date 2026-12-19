@@ -3,6 +3,7 @@ from floki.retry import Retry
 from floki.session import Session
 from floki.timeout import Timeout
 from std.testing import TestSuite, assert_equal, assert_false, assert_true
+from harness import run_suite
 
 import floki
 
@@ -79,4 +80,4 @@ def test_free_function_forwards_timeout_and_retry() raises -> None:
 
 
 def main() raises -> None:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

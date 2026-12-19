@@ -2,6 +2,7 @@ from floki.data import RequestData
 from floki.http import RequestMethod, Status
 from floki.session import Session
 from std.testing import TestSuite, assert_equal, assert_false
+from harness import run_suite
 
 import floki
 
@@ -17,11 +18,18 @@ def _binary_payload() -> List[Byte]:
 
 
 def _echoed_data(response: floki.Response) raises -> String:
-    return String(response.as_json()["data"].string())
-
+    match response.as_json()["data"]:
+        case .string(s):
+            return s
+        case _:
+            raise Error("Expected string.")
 
 def _echoed_header(response: floki.Response, name: String) raises -> String:
-    return String(response.as_json()["headers"][name][0].string())
+    match response.as_json()["headers"][name][0]:
+        case .string(s):
+            return s
+        case _:
+            raise Error("Expected string.")
 
 
 def test_put_mutable_span_sends_raw_bytes() raises -> None:
@@ -75,7 +83,11 @@ def test_post_empty_body_is_not_chunked() raises -> None:
     var response = session.send[RequestMethod.POST](ECHO, {}, RequestData[ImmOrigin(origin_of(empty))](Span(empty)))
     assert_equal(response.status, Status.OK)
     assert_equal(_echoed_header(response, "Content-Length"), "0")
-    assert_false("Transfer-Encoding" in response.as_json()["headers"].object())
+    match response.as_json()["headers"]:
+        case .object(obj):
+            assert_false("Transfer-Encoding" in obj)
+        case _:
+            raise Error("Expected object.")
 
 
 def test_patch_empty_body() raises -> None:
@@ -101,4 +113,4 @@ def test_path_as_is_sends_dot_segments() raises -> None:
 
 
 def main() raises -> None:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

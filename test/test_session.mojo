@@ -5,24 +5,9 @@ from floki.session import Session
 from std.pathlib import Path
 from std.testing import TestSuite, assert_equal, assert_false, assert_true
 from std.utils import Variant
+from harness import run_suite
 
 from floki.cookie.cookie import Cookie
-
-
-def assert_variant_equal(expected: Variant[Int, String, Bool], actual: emberjson.Value) raises -> None:
-    if actual.is_int() and expected.isa[Int]():
-        assert_equal(Int64(expected[Int]), actual.int())
-    elif actual.is_string() and expected.isa[String]():
-        assert_equal(expected[String], actual.string())
-    elif actual.is_bool() and expected.isa[Bool]():
-        assert_equal(expected[Bool], actual.bool())
-
-
-def assert_variant_equal2(expected: Variant[Int, String], actual: emberjson.Value) raises -> None:
-    if actual.is_int() and expected.isa[Int]():
-        assert_equal(Int64(expected[Int]), actual.int())
-    elif actual.is_string() and expected.isa[String]():
-        assert_equal(expected[String], actual.string())
 
 
 @fieldwise_init
@@ -449,7 +434,7 @@ def test_patch_struct() raises -> None:
 
 
 def main() raises -> None:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())
     # var suite = TestSuite()
     # suite.test[test_tls_settings]()
     # suite^.run()

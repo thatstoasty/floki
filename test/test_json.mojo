@@ -2,6 +2,7 @@ import emberjson
 from floki.session import Session
 from std.testing import TestSuite, assert_equal, assert_true
 from std.utils import Variant
+from harness import run_suite
 
 
 @fieldwise_init
@@ -26,7 +27,7 @@ def test_todo_deserialization() raises -> None:
 
 
 def main() raises -> None:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())
     # var suite = TestSuite()
     # suite.test[test_options]()
     # suite^.run()

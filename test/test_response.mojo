@@ -3,6 +3,7 @@ from floki.cookie.cookie_jar import CookieJar
 from floki.http import Protocol, Status
 from floki.response import Response
 from std.testing import TestSuite, assert_equal, assert_true
+from harness import run_suite
 
 
 # === Status ===
@@ -345,7 +346,11 @@ def test_response_json_dynamic() raises -> None:
     var response = _response(List[Byte](String('{"name": "floki", "n": 7}').as_bytes()), Status.OK)
     var j = response.as_json()
     assert_true("name" in j)
-    assert_equal(String(j["name"].string()), "floki")
+    match j["name"]:
+        case .string(s):
+            assert_equal(s, "floki")
+        case _:
+            raise Error("Expected string.")
 
 
 def test_response_as_json_typed() raises -> None:

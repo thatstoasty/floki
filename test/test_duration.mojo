@@ -1,5 +1,6 @@
 from floki.cookie.duration import Duration
 from std.testing import TestSuite, assert_equal, assert_true
+from harness import run_suite
 
 
 def test_duration_default_is_zero() raises -> None:
@@ -54,4 +55,4 @@ def test_duration_from_string_large_value() raises -> None:
 
 
 def main() raises -> None:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

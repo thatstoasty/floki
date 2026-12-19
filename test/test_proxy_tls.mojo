@@ -4,6 +4,7 @@ from floki.session import Session
 from floki.tls import TLS
 from std.pathlib import Path
 from std.testing import TestSuite, assert_equal, assert_false, assert_raises, assert_true
+from harness import run_suite
 
 import floki
 
@@ -87,4 +88,4 @@ def test_free_function_forwards_tls() raises -> None:
 
 
 def main() raises -> None:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())
