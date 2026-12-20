@@ -586,8 +586,8 @@ def query[
     Set the `Content-Type` header to the format of `data`: servers use it to interpret the
     query, and libcurl labels the body `application/x-www-form-urlencoded` without it.
 
-    A file cannot be sent twice, so a redirect that repeats the request (301, 302, 307 or
-    308) raises a `RequestError`. Pass the bytes instead if the server may redirect.
+    A file that cannot be rewound, such as a pipe, cannot be sent twice, so a redirect that
+    repeats the request (301, 302, 307 or 308) raises a `RequestError`.
 
     Parameters:
         A: The concrete `Auth` scheme type, inferred from `auth`.

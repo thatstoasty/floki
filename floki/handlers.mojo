@@ -1,5 +1,5 @@
 """Helpers for configuring a libcurl easy handle to send request bodies."""
-from floki.callbacks import fd_read_callback, read_callback
+from floki.callbacks import FileUpload, fd_read_callback, fd_seek_callback
 from mojo_curl.easy import Easy
 from mojo_curl.error import CurlError
 from mojo_curl.option import Option
@@ -40,6 +40,25 @@ def _set_post_fields[origin: ImmOrigin, //](mut easy: Easy, data: Span[Byte, ori
         _ = easy.unsafe_post_fields(_EMPTY_BODY.as_bytes())
 
 
+def _set_file_body[origin: ImmOrigin, //](mut easy: Easy, data: Pointer[FileUpload, origin]) raises CurlError:
+    """Reads the request body from a file, rewinding it if libcurl has to send it again.
+
+    Parameters:
+        origin: The origin of the upload.
+
+    Args:
+        easy: The libcurl easy handle to configure.
+        data: The file to send. It must stay in place until the transfer ends.
+
+    Raises:
+        CurlError: If libcurl rejects an option.
+    """
+    var userdata = Pointer(to=data[]).unsafe_bitcast[NoneType]()
+    _ = easy.read_function(fd_read_callback).read_data(userdata)
+    # The binding asks for a mutable pointer, but the callback only reads the upload.
+    _ = easy.seek_function(fd_seek_callback).seek_data(userdata.unsafe_mut_cast[True]())
+
+
 def _handle_post[origin: ImmOrigin, //](mut easy: Easy, data: Span[Byte, origin]) raises CurlError:
     """Configures the libcurl easy handle for a POST request with byte data.
 
@@ -54,14 +73,15 @@ def _handle_post[origin: ImmOrigin, //](mut easy: Easy, data: Span[Byte, origin]
     _set_post_fields(easy, data)
 
 
-def _handle_post[origin: ImmOrigin, //](mut easy: Easy, data: Pointer[FileHandle, origin]) raises CurlError:
+def _handle_post[origin: ImmOrigin, //](mut easy: Easy, data: Pointer[FileUpload, origin]) raises CurlError:
     """Configures the libcurl easy handle for a POST request with file data.
 
     Args:
         easy: The libcurl easy handle to configure.
-        data: The file handle to read request body data from.
+        data: The file to send. It must stay in place until the transfer ends.
     """
-    _ = easy.post().read_function(fd_read_callback).read_data(Pointer(to=data[]).unsafe_bitcast[NoneType]())
+    _ = easy.post()
+    _set_file_body(easy, data)
 
 
 def _handle_put[origin: ImmOrigin, //](mut easy: Easy, data: Span[Byte, origin]) raises CurlError:
@@ -79,20 +99,16 @@ def _handle_put[origin: ImmOrigin, //](mut easy: Easy, data: Span[Byte, origin])
     _set_post_fields(easy, data)
 
 
-def _handle_put[origin: ImmOrigin, //](mut easy: Easy, data: Pointer[FileHandle, origin]) raises CurlError:
+def _handle_put[origin: ImmOrigin, //](mut easy: Easy, data: Pointer[FileUpload, origin]) raises CurlError:
     """Configures the libcurl easy handle for a PUT request with file data.
 
     Args:
         easy: The libcurl easy handle to configure.
-        data: The file handle to read request body data from.
+        data: The file to send. It must stay in place until the transfer ends.
     """
     comptime http_method = "PUT"
-    _ = (
-        easy.custom_request(http_method)
-        .upload()
-        .read_function(fd_read_callback)
-        .read_data(Pointer(to=data[]).unsafe_bitcast[NoneType]())
-    )
+    _ = easy.custom_request(http_method).upload()
+    _set_file_body(easy, data)
     # TODO: Need a way to set the file read size.
     # _ = easy.read_file_size(len(temp))
 
@@ -122,20 +138,16 @@ def _handle_patch[origin: ImmOrigin, //](mut easy: Easy, data: Span[Byte, origin
     _set_post_fields(easy, data)
 
 
-def _handle_patch[origin: ImmOrigin, //](mut easy: Easy, data: Pointer[FileHandle, origin]) raises CurlError:
+def _handle_patch[origin: ImmOrigin, //](mut easy: Easy, data: Pointer[FileUpload, origin]) raises CurlError:
     """Configures the libcurl easy handle for a PATCH request with file data.
 
     Args:
         easy: The libcurl easy handle to configure.
-        data: The file handle to read request body data from.
+        data: The file to send. It must stay in place until the transfer ends.
     """
     comptime http_method = "PATCH"
-    _ = (
-        easy.custom_request(http_method)
-        .post()
-        .read_function(fd_read_callback)
-        .read_data(Pointer(to=data[]).unsafe_bitcast[NoneType]())
-    )
+    _ = easy.custom_request(http_method).post()
+    _set_file_body(easy, data)
 
 
 def _handle_query[origin: ImmOrigin, //](mut easy: Easy, data: Span[Byte, origin]) raises CurlError:
@@ -153,28 +165,25 @@ def _handle_query[origin: ImmOrigin, //](mut easy: Easy, data: Span[Byte, origin
     _set_post_fields(easy, data)
 
 
-def _handle_query[origin: ImmOrigin, //](mut easy: Easy, data: Pointer[FileHandle, origin]) raises CurlError:
+def _handle_query[origin: ImmOrigin, //](mut easy: Easy, data: Pointer[FileUpload, origin]) raises CurlError:
     """Configures the libcurl easy handle for a QUERY request with file data.
 
     Args:
         easy: The libcurl easy handle to configure.
-        data: The file handle to read request body data from.
+        data: The file to send. It must stay in place until the transfer ends.
     """
     comptime http_method = "QUERY"
-    _ = (
-        easy.custom_request(http_method)
-        .post()
-        .read_function(fd_read_callback)
-        .read_data(Pointer(to=data[]).unsafe_bitcast[NoneType]())
-    )
+    _ = easy.custom_request(http_method).post()
+    _set_file_body(easy, data)
 
 
-def _follow_query_redirects(mut easy: Easy) raises CurlError:
-    """Follows redirects of a QUERY request the way RFC 10008, section 2.5 describes.
+def _follow_method_redirects(mut easy: Easy) raises CurlError:
+    """Follows redirects without changing the method, except after a 303.
 
-    A 301, 302, 307 or 308 repeats the QUERY with its body, and a 303 is followed with a GET.
-    By default libcurl drops the body after a 301 or 302, as it does for a POST, and keeps
-    sending the custom method after a 303.
+    RFC 9110, section 15.4 only lets a POST become a GET after a 301 or 302, so any other method
+    is repeated with its body after a 301, 302, 307 or 308. A 303 is followed with a GET. (RFC
+    10008, section 2.5 says the same for QUERY.) By default libcurl drops the body after a 301 or
+    302, as it does for a POST, and keeps sending the custom method after a 303.
 
     Args:
         easy: The libcurl easy handle to configure.

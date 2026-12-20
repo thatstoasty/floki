@@ -2,13 +2,13 @@
 import emberjson
 from floki.auth import Auth, NoAuth
 from floki.body import Body
-from floki.callbacks import write_callback
+from floki.callbacks import FileUpload, write_callback
 from floki.cookie.cookie_jar import CookieJar
 from floki.data import RequestData
 from floki.errors import RequestError
 from floki.forms import FormData
 from floki.handlers import (
-    _follow_query_redirects,
+    _follow_method_redirects,
     _handle_delete,
     _handle_head,
     _handle_options,
@@ -24,7 +24,10 @@ from floki.response import Response
 from floki.retry import Retry
 from floki.timeout import Timeout
 from floki.tls import TLS
+from mojo_curl.curl.functions import curl_easy_nextheader
+from mojo_curl.curl.types import MutExternalPointer, curl_header
 from mojo_curl.easy import Easy
+from mojo_curl.header import HeaderOrigin
 from mojo_curl.list import CurlList
 from mojo_curl.result import Result
 from std.pathlib import Path
@@ -45,16 +48,86 @@ def _build_url_with_query(url: String, query_parameters: Dict[String, String], m
     Raises:
         Error: If there is a failure in URL encoding or setting the URL.
     """
+    # The query goes before any fragment, which is never sent to the server.
+    var end = url.find("#").or_else(url.byte_length())
+    var base = url[byte=0:end]
     # Preserve any query string already present on the URL: the first appended
-    # parameter needs `&` rather than `?` in that case.
-    var separator = "&" if "?" in url else "?"
-    var full_url = String(t"{url}{separator}")
+    # parameter needs `&` rather than `?` in that case, or nothing if it already ends in one.
+    var separator = "?"
+    if base.endswith("?") or base.endswith("&"):
+        separator = ""
+    elif "?" in base:
+        separator = "&"
+    var full_url = String(t"{base}{separator}")
     for i, pair in enumerate(query_parameters.items()):
         full_url.write(t"{easy.escape(pair.key)}={easy.escape(pair.value)}")
         if i != len(query_parameters) - 1:
             full_url.write("&")
 
+    full_url.write(url[byte=end:])
     return full_url^
+
+
+def _check_header(name: String, value: String) raises:
+    """Rejects a header that would not be sent as the single header it is meant to be.
+
+    libcurl sends headers as given, so a line break in one would let its value add headers
+    of its own, or even a second request.
+
+    Args:
+        name: The header name.
+        value: The header value.
+
+    Raises:
+        Error: If the name or value contains a line break or NUL byte, or the name a colon.
+    """
+    for b in name.as_bytes():
+        if b == 0 or b == 10 or b == 13 or b == 58:  # NUL, LF, CR, `:`
+            raise Error("Header names cannot contain a line break, NUL byte or colon.")
+    for b in value.as_bytes():
+        if b == 0 or b == 10 or b == 13:
+            # The value may be a credential, so it is left out of the message.
+            raise Error(t"The value of header '{name}' contains a line break or NUL byte.")
+
+
+def _response_headers(mut easy: Easy) -> Headers:
+    """Reads the headers of the final response, joining repeated ones with a comma.
+
+    RFC 9110, section 5.3 makes the two forms equivalent, except for `Set-Cookie`, whose values
+    can contain commas. Only its last value is kept here; `Response.cookies` has them all.
+
+    Args:
+        easy: The handle that performed the transfer.
+
+    Returns:
+        The response headers.
+    """
+    var headers = Headers()
+    var previous: Optional[MutExternalPointer[curl_header]] = None
+    while True:
+        # Request -1 is the last one, so a redirected transfer gives the final response's headers.
+        previous = curl_easy_nextheader(easy.inner.unsafe_ptr(), HeaderOrigin.HEADER.value, -1, previous)
+        guard case .some(header) = previous else:
+            break
+        var name = String(unsafe_from_utf8_ptr=header[].name)
+        var value = String(unsafe_from_utf8_ptr=header[].value)
+        if name in headers and name.lower() != "set-cookie":
+            value = String(headers.get(name), ", ", value)
+        headers[name] = value^
+    return headers^
+
+
+def _milliseconds(seconds: Float64) -> Int:
+    """Converts a timeout to the whole milliseconds libcurl expects.
+
+    Args:
+        seconds: The timeout in seconds.
+
+    Returns:
+        The timeout in milliseconds. A positive timeout is at least 1, since 0 means no limit.
+    """
+    var milliseconds = Int(seconds * 1000)
+    return 1 if milliseconds == 0 and seconds > 0 else milliseconds
 
 
 struct Session(Movable):
@@ -80,7 +153,7 @@ struct Session(Movable):
     """Indicates whether URL paths are sent exactly as given, without collapsing `.` and `..` segments."""
 
     comptime DEFAULT_HEADERS = {
-        "User-Agent": "floki/0.4.2",
+        "User-Agent": "floki/0.5.0",
     }
     """Default headers that are included in every request made with this session, unless overridden by request-specific headers."""
 
@@ -206,28 +279,34 @@ struct Session(Movable):
             stage = "Failed to set write function:"
             _ = self.easy.write_function(write_callback)
 
+            # A file is read through this, which can rewind it if it has to be sent again.
+            # libcurl points at it until the transfer ends.
+            var upload: Optional[FileUpload] = None
+            if case .file(file) = data:
+                upload = FileUpload(file[])
+
             # Set method specific curl options
             stage = "Failed to set request method and body:"
             comptime if method == RequestMethod.POST:
                 match data:
                     case .bytes(bytes):
                         _handle_post(self.easy, bytes)
-                    case .file(file):
-                        _handle_post(self.easy, file)
+                    case .file(_):
+                        _handle_post(self.easy, ImmPointer(to=upload.value()))
             elif method == RequestMethod.PUT:
                 match data:
                     case .bytes(bytes):
                         _handle_put(self.easy, bytes)
-                    case .file(file):
-                        _handle_put(self.easy, file)
+                    case .file(_):
+                        _handle_put(self.easy, ImmPointer(to=upload.value()))
             elif method == RequestMethod.DELETE:
                 _handle_delete(self.easy)
             elif method == RequestMethod.PATCH:
                 match data:
                     case .bytes(bytes):
                         _handle_patch(self.easy, bytes)
-                    case .file(file):
-                        _handle_patch(self.easy, file)
+                    case .file(_):
+                        _handle_patch(self.easy, ImmPointer(to=upload.value()))
             elif method == RequestMethod.HEAD:
                 _handle_head(self.easy)
             elif method == RequestMethod.OPTIONS:
@@ -236,17 +315,22 @@ struct Session(Movable):
                 match data:
                     case .bytes(bytes):
                         _handle_query(self.easy, bytes)
-                    case .file(file):
-                        _handle_query(self.easy, file)
+                    case .file(_):
+                        _handle_query(self.easy, ImmPointer(to=upload.value()))
 
             # Resolve whether to follow redirects: a per-request override takes
             # precedence over the session default.
             var follow_redirects = allow_redirects.value() if allow_redirects else self.allow_redirects
             stage = "Failed to set follow location:"
             _ = self.easy.follow_location(enable=follow_redirects)
-            comptime if method == RequestMethod.QUERY:
+            comptime if (
+                method == RequestMethod.PUT
+                or method == RequestMethod.PATCH
+                or method == RequestMethod.DELETE
+                or method == RequestMethod.QUERY
+            ):
                 if follow_redirects:
-                    _follow_query_redirects(self.easy)
+                    _follow_method_redirects(self.easy)
             if self.path_as_is:
                 stage = "Failed to set path as is:"
                 _ = self.easy.path_as_is()
@@ -254,10 +338,10 @@ struct Session(Movable):
             # Apply the session's timeout configuration. libcurl expects milliseconds.
             if case .some(connect_timeout) = self.timeout.connect:
                 stage = "Failed to set connect timeout:"
-                _ = self.easy.connect_timeout(Int(connect_timeout * 1000))
+                _ = self.easy.connect_timeout(_milliseconds(connect_timeout))
             if case .some(total_timeout) = self.timeout.total:
                 stage = "Failed to set timeout:"
-                _ = self.easy.timeout(Int(total_timeout * 1000))
+                _ = self.easy.timeout(_milliseconds(total_timeout))
 
             # Apply the session's proxy configuration.
             if case .some(proxy) = self.proxy:
@@ -294,17 +378,14 @@ struct Session(Movable):
             if case .some(req_auth) = auth:
                 req_auth.apply(headers)
 
+            # Add the session's headers, except those set on the request, which take precedence.
             stage = "Failed to set HTTP headers:"
+            for header in self.headers.items():
+                if header.key not in headers:
+                    headers[header.key] = header.value
+            for header in headers.items():
+                _check_header(header.key, header.value)
             var header_list = CurlList(headers._inner)
-            try:
-                # If there's any headers set on the session, add them too.
-                # but only if they aren't already set in the request-specific headers, since those should take precedence.
-                for header in self.headers.items():
-                    if header.key not in headers:
-                        header_list.append(String(t"{header.key}: {header.value}"))
-            except e:
-                header_list^.free()
-                raise e^
             # The easy handle takes ownership of the list, and frees it when it is reset below.
             _ = self.easy.http_headers(header_list^)
 
@@ -327,18 +408,21 @@ struct Session(Movable):
 
                 if case .some(retry) = self.retry:
                     var should_retry = perform_result != Result.OK or retry.should_retry(status_code)
-                    if should_retry and attempt < retry.max_retries:
+                    # A file was read by the last attempt. If it cannot be rewound, sending the rest
+                    # of it would look like success, so that attempt's result stands.
+                    if should_retry and attempt < retry.max_retries and (not upload or upload.value().seek(0)):
                         attempt += 1
                         sleep(retry.backoff_time(attempt))
                         continue
 
                 # Retries (if any) are exhausted.
                 break
+            _ = upload  # libcurl read from this until now.
 
             if perform_result == Result.OK:
                 response = Response(
                     body=response_body^,
-                    headers=self.easy.headers(),
+                    headers=_response_headers(self.easy),
                     protocol=Protocol(self.easy.get_scheme()),
                     status=Status(Int(self.easy.response_code())),
                     cookies=CookieJar(self.easy.cookies()),
@@ -446,7 +530,7 @@ struct Session(Movable):
             var r = session.post("https://httpbin.org/post", data={"key": "value"})
         ```
         """
-        if "Content-Type" not in headers:
+        if "Content-Type" not in headers and "Content-Type" not in self.headers:
             headers["Content-Type"] = "application/json"
 
         var json: String
@@ -562,7 +646,7 @@ struct Session(Movable):
             var r = session.post("https://httpbin.org/post", data=Point(0, 1))
         ```
         """
-        if "Content-Type" not in headers:
+        if "Content-Type" not in headers and "Content-Type" not in self.headers:
             headers["Content-Type"] = "application/json"
         var json: String
         try:
@@ -721,7 +805,7 @@ struct Session(Movable):
             var r = session.query("https://httpbingo.org/anything", data={"key": "value"})
         ```
         """
-        if "Content-Type" not in headers:
+        if "Content-Type" not in headers and "Content-Type" not in self.headers:
             headers["Content-Type"] = "application/json"
 
         var json: String
@@ -837,7 +921,7 @@ struct Session(Movable):
             var r = session.query("https://httpbingo.org/anything", data=Point(0, 1))
         ```
         """
-        if "Content-Type" not in headers:
+        if "Content-Type" not in headers and "Content-Type" not in self.headers:
             headers["Content-Type"] = "application/json"
         var json: String
         try:
@@ -924,8 +1008,8 @@ struct Session(Movable):
         Set the `Content-Type` header to the format of `data`: servers use it to interpret the
         query, and libcurl labels the body `application/x-www-form-urlencoded` without it.
 
-        A file cannot be sent twice, so a redirect that repeats the request (301, 302, 307 or
-        308) raises a `RequestError`. Pass the bytes instead if the server may redirect.
+        A file that cannot be rewound, such as a pipe, cannot be sent twice, so a redirect that
+        repeats the request (301, 302, 307 or 308) raises a `RequestError`.
 
         Parameters:
             A: The concrete `Auth` scheme type, inferred from `auth`.
@@ -1002,7 +1086,7 @@ struct Session(Movable):
             var r = session.put("https://httpbin.org/put", data={"key": "value"})
         ```
         """
-        if "Content-Type" not in headers:
+        if "Content-Type" not in headers and "Content-Type" not in self.headers:
             headers["Content-Type"] = "application/json"
         var json: String
         try:
@@ -1065,7 +1149,7 @@ struct Session(Movable):
             var r = session.put("https://httpbin.org/put", data=Point(0, 1))
         ```
         """
-        if "Content-Type" not in headers:
+        if "Content-Type" not in headers and "Content-Type" not in self.headers:
             headers["Content-Type"] = "application/json"
 
         var json_data: String
@@ -1268,7 +1352,7 @@ struct Session(Movable):
             var r = session.patch("https://httpbin.org/patch", data={"key": "value"})
         ```
         """
-        if "Content-Type" not in headers:
+        if "Content-Type" not in headers and "Content-Type" not in self.headers:
             headers["Content-Type"] = "application/json"
         var json: String
         try:
@@ -1331,7 +1415,7 @@ struct Session(Movable):
             var r = session.patch("https://httpbin.org/patch", data=Point(0, 1))
         ```
         """
-        if "Content-Type" not in headers:
+        if "Content-Type" not in headers and "Content-Type" not in self.headers:
             headers["Content-Type"] = "application/json"
         var json: String
         try:

@@ -9,6 +9,9 @@ struct Retry(Copyable, Equatable, Writable):
     `status_forcelist`. Between attempts, floki sleeps for an exponentially
     increasing delay derived from `backoff_factor`.
 
+    A file body is rewound before each retry. One that cannot be rewound, such as a
+    pipe, is sent only once.
+
     A default-constructed `Retry()` performs no retries.
     """
 
