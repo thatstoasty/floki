@@ -1,0 +1,25 @@
+from floki.session import Session
+from floki.timeout import Timeout
+
+
+def main() raises -> None:
+    var session = Session(timeout=Timeout(connect=5.0, total=30.0, idle=10.0))
+
+    # Server-sent events, printed as they arrive
+    var events = session.stream("https://httpbingo.org/sse?count=3&duration=2s")
+    events.raise_for_status()
+    while case .some(event) = events.next_event():
+        print(event.event, event.data)
+
+    # A JSON document per line
+    var lines = session.stream("https://httpbingo.org/stream/3")
+    while case .some(line) = lines.next_line():
+        print(line)
+
+    # A download, without holding all of it in memory
+    var download = session.stream("https://httpbingo.org/bytes/100000")
+    download.raise_for_status()
+    var total = 0
+    while case .some(chunk) = download.next_chunk():
+        total += len(chunk)
+    print("Received", total, "bytes")

@@ -102,6 +102,7 @@ Floki aims to provide a `requests`-like experience on top of `libcurl`.
 - Query parameters, custom headers, and automatic redirect handling.
 - Cookie parsing and a cookie jar.
 - Ergonomic responses: status-class checks, body as text/bytes/typed or dynamic JSON, and case-insensitive headers.
+- Streaming responses: read large downloads, NDJSON and server-sent events while they arrive.
 - Session-level timeout, retry-with-backoff, proxy, and TLS verification controls.
 
 ### Methods
@@ -188,6 +189,56 @@ def main() raises -> None:
 `raise_for_status()` treats any 2xx as success, so `201 Created` and `204 No Content`
 do not raise.
 
+### Streaming responses
+
+`Session.stream` returns as soon as the status and headers arrive. The body is then read
+while it arrives, instead of being held in memory as a whole:
+
+```mojo
+from floki.session import Session
+
+def main() raises -> None:
+    var session = Session()
+    var response = session.stream("https://httpbingo.org/drip")
+    response.raise_for_status()
+    while case .some(chunk) = response.next_chunk():
+        print(len(chunk), "bytes")
+```
+
+| Method | Returns |
+| --- | --- |
+| `next_chunk()` | The bytes that have arrived, or `None` at the end of the body. |
+| `next_line()` | The next line, such as one document of an NDJSON response, or `None`. |
+| `next_event()` | The next server-sent event, or `None`. |
+| `read()` | The rest of the body, e.g. `response.read().as_json()`. |
+| `write_to(path)` | Writes the rest of the body to a file, and returns its size. |
+
+Pass `data` to send a POST, or name another method. For example, to read server-sent events
+from an API that takes JSON:
+
+```mojo
+from floki.http import RequestMethod
+from floki.session import Session
+from floki.timeout import Timeout
+
+def main() raises -> None:
+    var session = Session(timeout=Timeout(connect=5.0, total=30.0, idle=60.0))
+    var response = session.stream("https://api.example.com/chat", data={"prompt": "Hello"})
+    response.raise_for_status()
+    while case .some(event) = response.next_event():
+        print(event.event, event.data)
+
+    var updated = session.stream[RequestMethod.PUT]("https://api.example.com/chat", data={"prompt": "Hi"})
+```
+
+- These methods raise a `RequestError` if the connection fails, so a body that was cut off
+  does not look complete. This is also why they are not a `for` loop, which cannot raise.
+- `Timeout.total` ends when the headers arrive. Use `Timeout.idle` to limit each wait for more data.
+- Retries stop once `stream` returns, since part of the body may have been used by then.
+- The session stays usable during a stream, also for other streams, which share its cookies and
+  connections. Use a session and its streams from one thread at a time.
+- The connection is closed when the response is no longer used, or with `close()`.
+
 ### Handling request errors
 
 When a request fails *before* a usable response comes back — a DNS failure, a refused
@@ -267,15 +318,15 @@ def main() raises -> None:
 
 ### Timeouts
 
-Configure granular connect/total timeouts (in seconds) on a `Session`. A bare number
-is treated as the total timeout:
+Configure granular connect/total/idle timeouts (in seconds) on a `Session`. `idle` limits how
+long a request may go without any data moving. A bare number is treated as the total timeout:
 
 ```mojo
 from floki.session import Session
 from floki.timeout import Timeout
 
 def main() raises -> None:
-    var session = Session(timeout=Timeout(connect=5.0, total=30.0))
+    var session = Session(timeout=Timeout(connect=5.0, total=30.0, idle=10.0))
     var quick = Session(timeout=10)  # 10 second total timeout
     var r = session.get("https://example.com")
 ```
@@ -345,7 +396,7 @@ def main() raises -> None:
 
 ### TODO: Features
 
-- Streaming responses — the whole body is buffered into a `List[Byte]`; large downloads and SSE need incremental access.
+- Streaming uploads from a file with `Session.stream`, and free functions for streaming.
 - `multipart/form-data` file uploads (files=): today only `x-www-form-urlencoded` is supported, so real file uploads aren't possible.
 - Response encoding awareness: `as_text()` assumes UTF-8 and raises otherwise; it ignores the charset in `Content-Type`. At minimum, expose a lossy decode fallback.
 - `Accept-Encoding` / transparent decompression: ability to set it so gzip/deflate responses come back decoded (libcurl does this if you enable it).

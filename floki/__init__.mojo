@@ -4,6 +4,7 @@ from floki.body import Body
 from floki.cookie.cookie_jar import CookieJar, CookieKey
 from floki.cookie.same_site import SameSite
 from floki.errors import RequestError
+from floki.events import ServerSentEvent
 from floki.forms import FormData
 from floki.functions import delete, get, head, options, patch, post, put, query
 from floki.headers import Headers
@@ -12,6 +13,7 @@ from floki.proxy import Proxy
 from floki.response import HTTPError, Response
 from floki.retry import Retry
 from floki.session import Session
+from floki.streaming import StreamingResponse
 from floki.timeout import Timeout
 from floki.tls import TLS
 

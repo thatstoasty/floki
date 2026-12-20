@@ -41,6 +41,7 @@ union RequestError(Movable, Writable):
             or code == Result.GOT_NOTHING
             or code == Result.SEND_ERROR
             or code == Result.RECV_ERROR
+            or code == Result.PARTIAL_FILE
         ):
             self = .connection(code)
         elif (

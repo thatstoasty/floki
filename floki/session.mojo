@@ -2,7 +2,7 @@
 import emberjson
 from floki.auth import Auth, NoAuth
 from floki.body import Body
-from floki.callbacks import FileUpload, write_callback
+from floki.callbacks import FileUpload, IdleTimer, idle_callback, write_callback
 from floki.cookie.cookie_jar import CookieJar
 from floki.data import RequestData
 from floki.errors import RequestError
@@ -20,18 +20,17 @@ from floki.handlers import (
 from floki.headers import Headers
 from floki.http import Protocol, RequestMethod, Status
 from floki.proxy import Proxy
-from floki.response import Response
+from floki.response import Response, _response_headers
 from floki.retry import Retry
+from floki.streaming import StreamingResponse, _ResponseHandler, _Transfer
 from floki.timeout import Timeout
 from floki.tls import TLS
-from mojo_curl.curl.functions import curl_easy_nextheader
-from mojo_curl.curl.types import MutExternalPointer, curl_header
 from mojo_curl.easy import Easy
-from mojo_curl.header import HeaderOrigin
 from mojo_curl.list import CurlList
 from mojo_curl.result import Result
+from mojo_curl.share import Share, ShareData
 from std.pathlib import Path
-from std.time import sleep
+from std.time import perf_counter_ns, sleep
 
 
 def _build_url_with_query(url: String, query_parameters: Dict[String, String], mut easy: Easy) raises -> String:
@@ -90,33 +89,6 @@ def _check_header(name: String, value: String) raises:
             raise Error(t"The value of header '{name}' contains a line break or NUL byte.")
 
 
-def _response_headers(mut easy: Easy) -> Headers:
-    """Reads the headers of the final response, joining repeated ones with a comma.
-
-    RFC 9110, section 5.3 makes the two forms equivalent, except for `Set-Cookie`, whose values
-    can contain commas. Only its last value is kept here; `Response.cookies` has them all.
-
-    Args:
-        easy: The handle that performed the transfer.
-
-    Returns:
-        The response headers.
-    """
-    var headers = Headers()
-    var previous: Optional[MutExternalPointer[curl_header]] = None
-    while True:
-        # Request -1 is the last one, so a redirected transfer gives the final response's headers.
-        previous = curl_easy_nextheader(easy.inner.unsafe_ptr(), HeaderOrigin.HEADER.value, -1, previous)
-        guard case .some(header) = previous else:
-            break
-        var name = String(unsafe_from_utf8_ptr=header[].name)
-        var value = String(unsafe_from_utf8_ptr=header[].value)
-        if name in headers and name.lower() != "set-cookie":
-            value = String(headers.get(name), ", ", value)
-        headers[name] = value^
-    return headers^
-
-
 def _milliseconds(seconds: Float64) -> Int:
     """Converts a timeout to the whole milliseconds libcurl expects.
 
@@ -128,6 +100,185 @@ def _milliseconds(seconds: Float64) -> Int:
     """
     var milliseconds = Int(seconds * 1000)
     return 1 if milliseconds == 0 and seconds > 0 else milliseconds
+
+
+def _set_body[
+    origin: ImmOrigin, //, method: RequestMethod
+](mut easy: Easy, data: RequestData[origin], upload: Optional[FileUpload]) raises:
+    """Sets the request's method and body.
+
+    Parameters:
+        origin: The origin of the request data.
+        method: The HTTP method to use for the request.
+
+    Args:
+        easy: The libcurl easy handle to configure.
+        data: The request body. It must outlive the transfer.
+        upload: The file in `data`, if it is one. It must stay in place until the transfer ends.
+
+    Raises:
+        Error: If libcurl rejects an option.
+    """
+    comptime if method == RequestMethod.POST:
+        match data:
+            case .bytes(bytes):
+                _handle_post(easy, bytes)
+            case .file(_):
+                _handle_post(easy, ImmPointer(to=upload.value()))
+    elif method == RequestMethod.PUT:
+        match data:
+            case .bytes(bytes):
+                _handle_put(easy, bytes)
+            case .file(_):
+                _handle_put(easy, ImmPointer(to=upload.value()))
+    elif method == RequestMethod.DELETE:
+        _handle_delete(easy)
+    elif method == RequestMethod.PATCH:
+        match data:
+            case .bytes(bytes):
+                _handle_patch(easy, bytes)
+            case .file(_):
+                _handle_patch(easy, ImmPointer(to=upload.value()))
+    elif method == RequestMethod.HEAD:
+        _handle_head(easy)
+    elif method == RequestMethod.OPTIONS:
+        _handle_options(easy)
+    elif method == RequestMethod.QUERY:
+        match data:
+            case .bytes(bytes):
+                _handle_query(easy, bytes)
+            case .file(_):
+                _handle_query(easy, ImmPointer(to=upload.value()))
+
+
+def _configure[
+    origin: ImmOrigin, //, method: RequestMethod, A: Auth
+](
+    mut easy: Easy,
+    url: String,
+    var headers: Headers,
+    data: RequestData[origin],
+    upload: Optional[FileUpload],
+    query_parameters: Dict[String, String],
+    auth: Optional[A],
+    follow_redirects: Bool,
+    session_headers: Headers,
+    connect_timeout: Optional[Float64],
+    proxy: Optional[Proxy],
+    tls: Optional[TLS],
+    path_as_is: Bool,
+) raises:
+    """Sets everything about a request that does not depend on how its response is read.
+
+    Parameters:
+        origin: The origin of the request data.
+        method: The HTTP method to use for the request.
+        A: The concrete `Auth` scheme type.
+
+    Args:
+        easy: The libcurl easy handle to configure.
+        url: The URL to which the request is sent.
+        headers: The request's own headers.
+        data: The request body. It must outlive the transfer.
+        upload: The file in `data`, if it is one. It must stay in place until the transfer ends.
+        query_parameters: Query parameters to append to the URL.
+        auth: An optional authentication scheme to apply to the request.
+        follow_redirects: Whether to follow redirects.
+        session_headers: The session's headers, which the request's own take precedence over.
+        connect_timeout: The longest the connection phase may take, in seconds.
+        proxy: The proxy to use, if any.
+        tls: TLS verification settings, if any.
+        path_as_is: Whether to send the URL path exactly as given.
+
+    Raises:
+        Error: If an option is rejected, saying which step failed.
+    """
+    # What is being attempted, so a setup failure says which step libcurl rejected.
+    var stage: StaticString = "Failed to set URL:"
+    try:
+        # Set the url
+        if query_parameters:
+            # Append the query parameters to the URL.
+            var full_url = _build_url_with_query(url, query_parameters, easy)
+            stage = "Failed to set URL with query parameters:"
+            _ = easy.url(full_url)
+        else:
+            stage = "Failed to set URL:"
+            _ = easy.url(url)
+
+        stage = "Failed to set request method and body:"
+        _set_body[method](easy, data, upload)
+
+        stage = "Failed to set follow location:"
+        _ = easy.follow_location(enable=follow_redirects)
+        comptime if (
+            method == RequestMethod.PUT
+            or method == RequestMethod.PATCH
+            or method == RequestMethod.DELETE
+            or method == RequestMethod.QUERY
+        ):
+            if follow_redirects:
+                _follow_method_redirects(easy)
+        if path_as_is:
+            stage = "Failed to set path as is:"
+            _ = easy.path_as_is()
+
+        # Apply the session's timeout configuration. libcurl expects milliseconds.
+        if case .some(seconds) = connect_timeout:
+            stage = "Failed to set connect timeout:"
+            _ = easy.connect_timeout(_milliseconds(seconds))
+
+        # Apply the session's proxy configuration.
+        if case .some(settings) = proxy:
+            stage = "Failed to set proxy:"
+            _ = easy.proxy(settings.url.copy())
+            if case .some(username) = settings.username:
+                stage = "Failed to set proxy username:"
+                _ = easy.proxy_username(username.copy())
+            if case .some(password) = settings.password:
+                stage = "Failed to set proxy password:"
+                _ = easy.proxy_password(password.copy())
+            if settings.no_proxy:
+                stage = "Failed to set no_proxy:"
+                _ = easy.no_proxy(",".join(settings.no_proxy))
+
+        # Apply the session's TLS verification settings. Disabling verification
+        # is dangerous and should only be used for testing or trusted networks.
+        if case .some(settings) = tls:
+            if not settings.verify:
+                stage = "Failed to disable TLS peer verification:"
+                _ = easy.ssl_verify_peer(verify=False)
+                stage = "Failed to disable TLS host verification:"
+                _ = easy.ssl_verify_host(verify=False)
+            if case .some(ca_bundle) = settings.ca_bundle:
+                stage = "Failed to set TLS CA bundle:"
+                _ = easy.ca_info(ca_bundle)
+            if case .some(ca_path) = settings.ca_path:
+                stage = "Failed to set TLS CA path:"
+                _ = easy.ca_path(ca_path)
+
+        # Apply the authentication scheme. A per-request auth takes precedence
+        # over the session-level default. Headers already present on the
+        # request take precedence over auth-supplied headers.
+        if case .some(req_auth) = auth:
+            req_auth.apply(headers)
+
+        # Add the session's headers, except those set on the request, which take precedence.
+        stage = "Failed to set HTTP headers:"
+        for header in session_headers.items():
+            if header.key not in headers:
+                headers[header.key] = header.value
+        for header in headers.items():
+            _check_header(header.key, header.value)
+        var header_list = CurlList(headers._inner)
+        # The easy handle takes ownership of the list, and frees it when it is reset below.
+        _ = easy.http_headers(header_list^)
+
+        # Enable the cookie engine
+        stage = "Failed to enable cookie engine:"
+        _ = easy.cookie_file(None)
+    except e:
+        raise Error(stage, " ", e)
 
 
 struct Session(Movable):
@@ -149,6 +300,8 @@ struct Session(Movable):
     """Proxy configuration applied to every request made with this session."""
     var tls: Optional[TLS]
     """TLS/SSL verification settings applied to every request made with this session."""
+    var _share: Share
+    """Lets streams use the cookies and open connections of `easy`, and the other way round."""
     var path_as_is: Bool
     """Indicates whether URL paths are sent exactly as given, without collapsing `.` and `..` segments."""
 
@@ -185,6 +338,10 @@ struct Session(Movable):
             Error: If there is a failure in initializing the libcurl easy handle or setting options.
         """
         self.easy = Easy()
+        self._share = Share()
+        for data in [ShareData.cookie, ShareData.dns, ShareData.ssl_session, ShareData.connect]:
+            _ = self._share.share(data)
+        _ = self.easy.share(self._share)
         self.allow_redirects = allow_redirects
         self.headers = Headers(materialize[Self.DEFAULT_HEADERS]())
         self.headers.update(headers)
@@ -257,153 +414,55 @@ struct Session(Movable):
         # by the setup calls, flattening it to an `Error` and losing its kind (timeout, TLS, etc.).
         var perform_result: Result
         var response: Optional[Response] = None
-        # What is being attempted, so a setup failure says which step libcurl rejected.
-        var stage: StaticString = "Failed to set URL:"
+        var stage: StaticString = ""
         try:
-            # Set the url
-            if query_parameters:
-                # Append the query parameters to the URL.
-                var full_url = _build_url_with_query(url, query_parameters, self.easy)
-                stage = "Failed to set URL with query parameters:"
-                _ = self.easy.url(full_url)
-            else:
-                stage = "Failed to set URL:"
-                _ = self.easy.url(url)
-
-            # Set the buffer to load the response into
-            var response_body = List[Byte](capacity=8192)
-            stage = "Failed to set write data:"
-            _ = self.easy.write_data(Pointer(to=response_body).unsafe_bitcast[NoneType]())
-
-            # Set the write callback to load the response data into the above buffer.
-            stage = "Failed to set write function:"
-            _ = self.easy.write_function(write_callback)
-
             # A file is read through this, which can rewind it if it has to be sent again.
             # libcurl points at it until the transfer ends.
             var upload: Optional[FileUpload] = None
             if case .file(file) = data:
                 upload = FileUpload(file[])
 
-            # Set method specific curl options
-            stage = "Failed to set request method and body:"
-            comptime if method == RequestMethod.POST:
-                match data:
-                    case .bytes(bytes):
-                        _handle_post(self.easy, bytes)
-                    case .file(_):
-                        _handle_post(self.easy, ImmPointer(to=upload.value()))
-            elif method == RequestMethod.PUT:
-                match data:
-                    case .bytes(bytes):
-                        _handle_put(self.easy, bytes)
-                    case .file(_):
-                        _handle_put(self.easy, ImmPointer(to=upload.value()))
-            elif method == RequestMethod.DELETE:
-                _handle_delete(self.easy)
-            elif method == RequestMethod.PATCH:
-                match data:
-                    case .bytes(bytes):
-                        _handle_patch(self.easy, bytes)
-                    case .file(_):
-                        _handle_patch(self.easy, ImmPointer(to=upload.value()))
-            elif method == RequestMethod.HEAD:
-                _handle_head(self.easy)
-            elif method == RequestMethod.OPTIONS:
-                _handle_options(self.easy)
-            elif method == RequestMethod.QUERY:
-                match data:
-                    case .bytes(bytes):
-                        _handle_query(self.easy, bytes)
-                    case .file(_):
-                        _handle_query(self.easy, ImmPointer(to=upload.value()))
+            _configure[method](
+                self.easy,
+                url,
+                headers^,
+                data,
+                upload,
+                query_parameters,
+                auth,
+                allow_redirects.or_else(self.allow_redirects),
+                self.headers,
+                self.timeout.connect,
+                self.proxy,
+                self.tls,
+                self.path_as_is,
+            )
 
-            # Resolve whether to follow redirects: a per-request override takes
-            # precedence over the session default.
-            var follow_redirects = allow_redirects.value() if allow_redirects else self.allow_redirects
-            stage = "Failed to set follow location:"
-            _ = self.easy.follow_location(enable=follow_redirects)
-            comptime if (
-                method == RequestMethod.PUT
-                or method == RequestMethod.PATCH
-                or method == RequestMethod.DELETE
-                or method == RequestMethod.QUERY
-            ):
-                if follow_redirects:
-                    _follow_method_redirects(self.easy)
-            if self.path_as_is:
-                stage = "Failed to set path as is:"
-                _ = self.easy.path_as_is()
+            # Set the write callback to load the response data into this buffer.
+            var response_body = List[Byte](capacity=8192)
+            _ = self.easy.write_data(Pointer(to=response_body).unsafe_bitcast[NoneType]()).write_function(write_callback)
 
-            # Apply the session's timeout configuration. libcurl expects milliseconds.
-            if case .some(connect_timeout) = self.timeout.connect:
-                stage = "Failed to set connect timeout:"
-                _ = self.easy.connect_timeout(_milliseconds(connect_timeout))
             if case .some(total_timeout) = self.timeout.total:
-                stage = "Failed to set timeout:"
                 _ = self.easy.timeout(_milliseconds(total_timeout))
-
-            # Apply the session's proxy configuration.
-            if case .some(proxy) = self.proxy:
-                stage = "Failed to set proxy:"
-                _ = self.easy.proxy(proxy.url.copy())
-                if case .some(username) = proxy.username:
-                    stage = "Failed to set proxy username:"
-                    _ = self.easy.proxy_username(username.copy())
-                if case .some(password) = proxy.password:
-                    stage = "Failed to set proxy password:"
-                    _ = self.easy.proxy_password(password.copy())
-                if proxy.no_proxy:
-                    stage = "Failed to set no_proxy:"
-                    _ = self.easy.no_proxy(",".join(proxy.no_proxy))
-
-            # Apply the session's TLS verification settings. Disabling verification
-            # is dangerous and should only be used for testing or trusted networks.
-            if case .some(tls) = self.tls:
-                if not tls.verify:
-                    stage = "Failed to disable TLS peer verification:"
-                    _ = self.easy.ssl_verify_peer(verify=False)
-                    stage = "Failed to disable TLS host verification:"
-                    _ = self.easy.ssl_verify_host(verify=False)
-                if case .some(ca_bundle) = tls.ca_bundle:
-                    stage = "Failed to set TLS CA bundle:"
-                    _ = self.easy.ca_info(ca_bundle)
-                if case .some(ca_path) = tls.ca_path:
-                    stage = "Failed to set TLS CA path:"
-                    _ = self.easy.ca_path(ca_path)
-
-            # Apply the authentication scheme. A per-request auth takes precedence
-            # over the session-level default. Headers already present on the
-            # request take precedence over auth-supplied headers.
-            if case .some(req_auth) = auth:
-                req_auth.apply(headers)
-
-            # Add the session's headers, except those set on the request, which take precedence.
-            stage = "Failed to set HTTP headers:"
-            for header in self.headers.items():
-                if header.key not in headers:
-                    headers[header.key] = header.value
-            for header in headers.items():
-                _check_header(header.key, header.value)
-            var header_list = CurlList(headers._inner)
-            # The easy handle takes ownership of the list, and frees it when it is reset below.
-            _ = self.easy.http_headers(header_list^)
-
-            # Enable the cookie engine
-            stage = "Failed to enable cookie engine:"
-            _ = self.easy.cookie_file(None)
+            # libcurl has no idle timeout, only a limit on the average speed, so the progress is watched instead.
+            var idle_timer = IdleTimer(self.easy.inner.easy, self.timeout.idle.or_else(0))
+            if self.timeout.idle:
+                var timer = Pointer(to=idle_timer).unsafe_bitcast[NoneType]()
+                _ = self.easy.progress().progress_function(idle_callback).progress_data(timer)
 
             # Perform the transfer, retrying per the session's retry policy on
             # transfer errors or retryable status codes.
-            stage = "Failed to read response:"
+            stage = "Failed to read response: "
             var attempt = 0
             while True:
                 response_body.clear()  # Discard any partial body from a previous attempt.
+                idle_timer.restart()
                 perform_result = Result.OK
                 try:
                     self.easy.perform()
                 except e:
-                    perform_result = e.code
+                    # Stopping for being idle looks like any other callback's abort to libcurl.
+                    perform_result = Result.OPERATION_TIMEDOUT if idle_timer.expired else e.code
                 var status_code = Int(self.easy.response_code()) if perform_result == Result.OK else 0
 
                 if case .some(retry) = self.retry:
@@ -418,18 +477,19 @@ struct Session(Movable):
                 # Retries (if any) are exhausted.
                 break
             _ = upload  # libcurl read from this until now.
+            _ = idle_timer  # And from this.
 
             if perform_result == Result.OK:
                 response = Response(
                     body=response_body^,
-                    headers=_response_headers(self.easy),
+                    headers=_response_headers(self.easy.inner.easy),
                     protocol=Protocol(self.easy.get_scheme()),
                     status=Status(Int(self.easy.response_code())),
                     cookies=CookieJar(self.easy.cookies()),
                     url=self.easy.effective_url(),
                 )
         except e:
-            raise RequestError(Error(stage, " ", e))
+            raise RequestError(Error(stage, e))
         finally:
             self.easy.reset()  # Reset the easy handle to clear any state for the next request.
             if self.verbose:
@@ -443,6 +503,381 @@ struct Session(Movable):
         if perform_result != Result.OK:
             raise RequestError(perform_result)
         return response.take()
+
+    def stream[
+        A: Auth = NoAuth, //, method: RequestMethod = RequestMethod.GET
+    ](
+        mut self,
+        var url: String,
+        var headers: Headers = Headers(),
+        query_parameters: Dict[String, String] = {},
+        auth: Optional[A] = None,
+        allow_redirects: Optional[Bool] = None,
+    ) raises RequestError -> StreamingResponse:
+        """Sends a request, and returns as soon as the response's headers arrive.
+
+        The body is then read from the returned `StreamingResponse` while it arrives. Use this for server-sent
+        events and other responses that go on for long, and for bodies too large to hold in memory.
+
+        The session can be used while the response is being read, including for other streams. They share its
+        cookies and open connections. The response may also outlive the session.
+
+        `Timeout.total` only limits the time until the headers arrive, and `Timeout.idle` each wait for more data.
+        The session's `retry` policy applies until this returns: a failure while the body is read is raised by the
+        method that reads it, since part of the body may have been used already.
+
+        Parameters:
+            A: The concrete `Auth` scheme type, inferred from `auth`.
+            method: The HTTP method to use for the request.
+
+        Args:
+            url: The URL to which the request is sent.
+            headers: HTTP headers to include in the request.
+            query_parameters: Query parameters to include in the request.
+            auth: An optional authentication scheme to apply to the request.
+            allow_redirects: Per-request override for following redirects; falls back to the session default when None.
+
+        Returns:
+            The response. Its status and headers have been received, and its body is read from it.
+
+        Raises:
+            RequestError: If the request fails before the response's headers have been received.
+
+        #### Examples:
+        ```mojo
+        from floki.session import Session
+
+        def main() raises:
+            var session = Session()
+            var response = session.stream("https://httpbingo.org/sse")
+            response.raise_for_status()
+            while case .some(event) = response.next_event():
+                print(event.data)
+        ```
+        """
+        return self._stream[method](url, headers^, List[Byte](), query_parameters, auth, allow_redirects)
+
+    def stream[
+        A: Auth = NoAuth, //, method: RequestMethod = RequestMethod.POST
+    ](
+        mut self,
+        var url: String,
+        var data: emberjson.Object,
+        var headers: Headers = Headers(),
+        query_parameters: Dict[String, String] = {},
+        auth: Optional[A] = None,
+        allow_redirects: Optional[Bool] = None,
+    ) raises RequestError -> StreamingResponse:
+        """Sends a request with a JSON object, and returns as soon as the response's headers arrive.
+
+        See `stream` without `data` for how timeouts, retries and the session apply.
+
+        Parameters:
+            A: The concrete `Auth` scheme type, inferred from `auth`.
+            method: The HTTP method to use for the request.
+
+        Args:
+            url: The URL to which the request is sent.
+            data: The JSON object to send.
+            headers: HTTP headers to include in the request.
+            query_parameters: Query parameters to include in the request.
+            auth: An optional authentication scheme to apply to the request.
+            allow_redirects: Per-request override for following redirects; falls back to the session default when None.
+
+        Returns:
+            The response. Its status and headers have been received, and its body is read from it.
+
+        Raises:
+            RequestError: If the request fails before the response's headers have been received.
+
+        #### Examples:
+        ```mojo
+        from floki.session import Session
+
+        def main() raises:
+            var session = Session()
+            var response = session.stream("https://httpbingo.org/anything", data={"key": "value"})
+            while case .some(line) = response.next_line():
+                print(line)
+        ```
+        """
+        if "Content-Type" not in headers and "Content-Type" not in self.headers:
+            headers["Content-Type"] = "application/json"
+        var json: String
+        try:
+            json = emberjson.to_json(data)
+        except e:
+            raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
+        return self._stream[method](url, headers^, List[Byte](json.as_bytes()), query_parameters, auth, allow_redirects)
+
+    def stream[
+        A: Auth = NoAuth, //, method: RequestMethod = RequestMethod.POST
+    ](
+        mut self,
+        var url: String,
+        data: FormData,
+        var headers: Headers = Headers(),
+        query_parameters: Dict[String, String] = {},
+        auth: Optional[A] = None,
+        allow_redirects: Optional[Bool] = None,
+    ) raises RequestError -> StreamingResponse:
+        """Sends a request with form data, and returns as soon as the response's headers arrive.
+
+        See `stream` without `data` for how timeouts, retries and the session apply.
+
+        Parameters:
+            A: The concrete `Auth` scheme type, inferred from `auth`.
+            method: The HTTP method to use for the request.
+
+        Args:
+            url: The URL to which the request is sent.
+            data: The form fields to send.
+            headers: HTTP headers to include in the request.
+            query_parameters: Query parameters to include in the request.
+            auth: An optional authentication scheme to apply to the request.
+            allow_redirects: Per-request override for following redirects; falls back to the session default when None.
+
+        Returns:
+            The response. Its status and headers have been received, and its body is read from it.
+
+        Raises:
+            RequestError: If the request fails before the response's headers have been received.
+
+        #### Examples:
+        ```mojo
+        from floki.session import Session
+        from floki.forms import FormData
+
+        def main() raises:
+            var session = Session()
+            var response = session.stream("https://httpbingo.org/anything", data=FormData({"key": "value"}))
+            while case .some(line) = response.next_line():
+                print(line)
+        ```
+        """
+        if "Content-Type" not in headers:
+            headers["Content-Type"] = "application/x-www-form-urlencoded"
+        var encoded = data.encode()
+        return self._stream[method](
+            url, headers^, List[Byte](encoded.as_bytes()), query_parameters, auth, allow_redirects
+        )
+
+    def stream[
+        T: Deinitable, A: Auth = NoAuth, //, method: RequestMethod = RequestMethod.POST
+    ](
+        mut self,
+        var url: String,
+        data: T,
+        var headers: Headers = Headers(),
+        query_parameters: Dict[String, String] = {},
+        auth: Optional[A] = None,
+        allow_redirects: Optional[Bool] = None,
+    ) raises RequestError -> StreamingResponse:
+        """Sends a request with a value serialized to JSON, and returns as soon as the response's headers arrive.
+
+        See `stream` without `data` for how timeouts, retries and the session apply.
+
+        Parameters:
+            T: The type of the data to serialize into the request body.
+            A: The concrete `Auth` scheme type, inferred from `auth`.
+            method: The HTTP method to use for the request.
+
+        Args:
+            url: The URL to which the request is sent.
+            data: The value to serialize to JSON and send.
+            headers: HTTP headers to include in the request.
+            query_parameters: Query parameters to include in the request.
+            auth: An optional authentication scheme to apply to the request.
+            allow_redirects: Per-request override for following redirects; falls back to the session default when None.
+
+        Returns:
+            The response. Its status and headers have been received, and its body is read from it.
+
+        Raises:
+            RequestError: If the request fails before the response's headers have been received.
+
+        #### Examples:
+        ```mojo
+        from floki.session import Session
+
+        @fieldwise_init
+        struct Prompt:
+            var text: String
+
+        def main() raises:
+            var session = Session()
+            var response = session.stream("https://httpbingo.org/anything", data=Prompt("Hello"))
+            while case .some(line) = response.next_line():
+                print(line)
+        ```
+        """
+        if "Content-Type" not in headers and "Content-Type" not in self.headers:
+            headers["Content-Type"] = "application/json"
+        var json: String
+        try:
+            json = emberjson.to_json(data)
+        except e:
+            raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
+        return self._stream[method](url, headers^, List[Byte](json.as_bytes()), query_parameters, auth, allow_redirects)
+
+    def stream[
+        mut: Bool, origin: Origin[mut=mut], A: Auth = NoAuth, //, method: RequestMethod = RequestMethod.POST
+    ](
+        mut self,
+        var url: String,
+        data: Span[Byte, origin],
+        var headers: Headers = Headers(),
+        query_parameters: Dict[String, String] = {},
+        auth: Optional[A] = None,
+        allow_redirects: Optional[Bool] = None,
+    ) raises RequestError -> StreamingResponse:
+        """Sends a request with a body of bytes, and returns as soon as the response's headers arrive.
+
+        See `stream` without `data` for how timeouts, retries and the session apply.
+
+        Parameters:
+            mut: Whether the data span is mutable.
+            origin: The origin of the data span.
+            A: The concrete `Auth` scheme type, inferred from `auth`.
+            method: The HTTP method to use for the request.
+
+        Args:
+            url: The URL to which the request is sent.
+            data: The bytes to send, which are copied.
+            headers: HTTP headers to include in the request.
+            query_parameters: Query parameters to include in the request.
+            auth: An optional authentication scheme to apply to the request.
+            allow_redirects: Per-request override for following redirects; falls back to the session default when None.
+
+        Returns:
+            The response. Its status and headers have been received, and its body is read from it.
+
+        Raises:
+            RequestError: If the request fails before the response's headers have been received.
+
+        #### Examples:
+        ```mojo
+        from floki.session import Session
+
+        def main() raises:
+            var session = Session()
+            var response = session.stream("https://httpbingo.org/anything", data="hello".as_bytes())
+            while case .some(line) = response.next_line():
+                print(line)
+        ```
+        """
+        return self._stream[method](url, headers^, List[Byte](data), query_parameters, auth, allow_redirects)
+
+    def _stream[
+        method: RequestMethod, A: Auth
+    ](
+        mut self,
+        url: String,
+        var headers: Headers,
+        var body: List[Byte],
+        query_parameters: Dict[String, String],
+        auth: Optional[A],
+        allow_redirects: Optional[Bool],
+    ) raises RequestError -> StreamingResponse:
+        """Sends a request, and returns as soon as the response's headers arrive.
+
+        Parameters:
+            method: The HTTP method to use for the request.
+            A: The concrete `Auth` scheme type.
+
+        Args:
+            url: The URL to which the request is sent.
+            headers: HTTP headers to include in the request.
+            body: The request's body.
+            query_parameters: Query parameters to include in the request.
+            auth: An optional authentication scheme to apply to the request.
+            allow_redirects: Per-request override for following redirects.
+
+        Returns:
+            The response.
+
+        Raises:
+            RequestError: If the request fails before the response's headers have been received.
+        """
+        var follow_redirects = allow_redirects.or_else(self.allow_redirects)
+        var transfer: _Transfer
+        try:
+            # A handle of its own lets the session go on, and the share gives it the session's cookies and connections.
+            var easy = Easy()
+            _ = easy.share(self._share)
+            if self.verbose:
+                _ = easy.verbose()
+            # A proxy's answer to CONNECT would look like the response. The environment may set a proxy too.
+            _ = easy.suppress_connect_headers()
+            _configure[method](
+                easy,
+                url,
+                headers^,
+                # The handler keeps the body, whose storage stays at the same address when it moves.
+                RequestData(Span(body)),
+                None,
+                query_parameters,
+                auth,
+                follow_redirects,
+                self.headers,
+                self.timeout.connect,
+                self.proxy,
+                self.tls,
+                self.path_as_is,
+            )
+            transfer = _Transfer(easy^, _ResponseHandler(body^, follow_redirects))
+        except e:
+            raise RequestError(e^)
+
+        var attempt = 0
+        while True:
+            var failure = Result.OK
+            try:
+                self._await_headers(transfer)
+                # If the transfer fails after the headers, reading the body raises the error.
+                if not transfer.handler().headers_complete:
+                    failure = transfer.result()
+            except e:
+                raise RequestError(e^)
+
+            if case .some(retry) = self.retry:
+                var should_retry = failure != Result.OK or retry.should_retry(transfer.handler()._status)
+                if should_retry and attempt < retry.max_retries:
+                    attempt += 1
+                    sleep(retry.backoff_time(attempt))
+                    try:
+                        transfer.restart()
+                    except e:
+                        raise RequestError(e^)
+                    continue
+
+            if failure != Result.OK:
+                raise RequestError(failure)
+            break
+
+        try:
+            return StreamingResponse(_transfer=transfer^, idle_timeout=self.timeout.idle)
+        except e:
+            raise RequestError(Error("Failed to read response: ", e))
+
+    def _await_headers(self, mut transfer: _Transfer) raises:
+        """Runs a transfer until the final response's headers are in, it fails, or it takes too long.
+
+        Args:
+            transfer: The transfer.
+
+        Raises:
+            Error: If libcurl cannot run it.
+        """
+        var deadline: Optional[Int] = None
+        if case .some(total) = self.timeout.total:
+            if total > 0:  # 0 means no limit, as for other requests.
+                deadline = Int(perf_counter_ns()) + Int(total * 1e9)
+        while not transfer.handler().headers_complete and not transfer.ended():
+            transfer.step(self.timeout.idle, deadline)
+            if case .some(time) = deadline:
+                if Int(perf_counter_ns()) >= time and not transfer.handler().headers_complete and not transfer.ended():
+                    transfer.time_out()
 
     def get[
         A: Auth = NoAuth, //
