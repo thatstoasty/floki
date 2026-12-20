@@ -27,7 +27,7 @@ format = [{ task = "mojo_format" }, { task = "sort_imports" }]
 
 [package]
 name = "floki"
-version = "0.5.0"
+version = "0.6.0"
 
 [package.build]
 backend = { name = "pixi-build-mojo", version = "0.*" }
