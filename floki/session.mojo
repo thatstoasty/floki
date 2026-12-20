@@ -4,7 +4,7 @@ from floki.auth import Auth, NoAuth
 from floki.body import Body
 from floki.callbacks import FileUpload, IdleTimer, idle_callback, write_callback
 from floki.cookie.cookie_jar import CookieJar
-from floki.data import RequestData
+from floki.data import RequestBody, RequestData
 from floki.errors import RequestError
 from floki.forms import FormData
 from floki.handlers import (
@@ -102,9 +102,27 @@ def _milliseconds(seconds: Float64) -> Int:
     return 1 if milliseconds == 0 and seconds > 0 else milliseconds
 
 
+def _upload(file: FileHandle) raises RequestError -> FileUpload:
+    """Prepares a file for sending.
+
+    Args:
+        file: The open file, which is sent from its current position.
+
+    Returns:
+        The upload, which does not need `file` to stay open.
+
+    Raises:
+        RequestError: If the file cannot be used.
+    """
+    try:
+        return FileUpload(file)
+    except e:
+        raise RequestError(e^)
+
+
 def _set_body[
     origin: ImmOrigin, //, method: RequestMethod
-](mut easy: Easy, data: RequestData[origin], upload: Optional[FileUpload]) raises:
+](mut easy: Easy, data: RequestData[origin]) raises:
     """Sets the request's method and body.
 
     Parameters:
@@ -113,42 +131,44 @@ def _set_body[
 
     Args:
         easy: The libcurl easy handle to configure.
-        data: The request body. It must outlive the transfer.
-        upload: The file in `data`, if it is one. It must stay in place until the transfer ends.
+        data: The request body. It must outlive the transfer, and stay in place until then.
 
     Raises:
         Error: If libcurl rejects an option.
     """
-    comptime if method == RequestMethod.POST:
-        match data:
-            case .bytes(bytes):
-                _handle_post(easy, bytes)
-            case .file(_):
-                _handle_post(easy, ImmPointer(to=upload.value()))
-    elif method == RequestMethod.PUT:
-        match data:
-            case .bytes(bytes):
-                _handle_put(easy, bytes)
-            case .file(_):
-                _handle_put(easy, ImmPointer(to=upload.value()))
-    elif method == RequestMethod.DELETE:
-        _handle_delete(easy)
-    elif method == RequestMethod.PATCH:
-        match data:
-            case .bytes(bytes):
-                _handle_patch(easy, bytes)
-            case .file(_):
-                _handle_patch(easy, ImmPointer(to=upload.value()))
-    elif method == RequestMethod.HEAD:
-        _handle_head(easy)
-    elif method == RequestMethod.OPTIONS:
-        _handle_options(easy)
-    elif method == RequestMethod.QUERY:
-        match data:
-            case .bytes(bytes):
-                _handle_query(easy, bytes)
-            case .file(_):
-                _handle_query(easy, ImmPointer(to=upload.value()))
+    match method:
+        case .get:
+            pass
+        case .post:
+            match data:
+                case .bytes(bytes):
+                    _handle_post(easy, bytes)
+                case .file(upload):
+                    _handle_post(easy, upload)
+        case .put:
+            match data:
+                case .bytes(bytes):
+                    _handle_put(easy, bytes)
+                case .file(upload):
+                    _handle_put(easy, upload)
+        case .delete:
+            _handle_delete(easy)
+        case .patch:
+            match data:
+                case .bytes(bytes):
+                    _handle_patch(easy, bytes)
+                case .file(upload):
+                    _handle_patch(easy, upload)
+        case .head:
+            _handle_head(easy)
+        case .options:
+            _handle_options(easy)
+        case .query:
+            match data:
+                case .bytes(bytes):
+                    _handle_query(easy, bytes)
+                case .file(upload):
+                    _handle_query(easy, upload)
 
 
 def _configure[
@@ -158,7 +178,6 @@ def _configure[
     url: String,
     var headers: Headers,
     data: RequestData[origin],
-    upload: Optional[FileUpload],
     query_parameters: Dict[String, String],
     auth: Optional[A],
     follow_redirects: Bool,
@@ -179,8 +198,7 @@ def _configure[
         easy: The libcurl easy handle to configure.
         url: The URL to which the request is sent.
         headers: The request's own headers.
-        data: The request body. It must outlive the transfer.
-        upload: The file in `data`, if it is one. It must stay in place until the transfer ends.
+        data: The request body. It must outlive the transfer, and stay in place until then.
         query_parameters: Query parameters to append to the URL.
         auth: An optional authentication scheme to apply to the request.
         follow_redirects: Whether to follow redirects.
@@ -207,18 +225,17 @@ def _configure[
             _ = easy.url(url)
 
         stage = "Failed to set request method and body:"
-        _set_body[method](easy, data, upload)
+        _set_body[method](easy, data)
 
         stage = "Failed to set follow location:"
         _ = easy.follow_location(enable=follow_redirects)
-        comptime if (
-            method == RequestMethod.PUT
-            or method == RequestMethod.PATCH
-            or method == RequestMethod.DELETE
-            or method == RequestMethod.QUERY
-        ):
-            if follow_redirects:
-                _follow_method_redirects(easy)
+        comptime match method:
+            case .put | .patch | .delete | .query:
+                if follow_redirects:
+                    _follow_method_redirects(easy)
+            case _:
+                pass
+
         if path_as_is:
             stage = "Failed to set path as is:"
             _ = easy.path_as_is()
@@ -268,8 +285,10 @@ def _configure[
         for header in session_headers.items():
             if header.key not in headers:
                 headers[header.key] = header.value
+            
         for header in headers.items():
             _check_header(header.key, header.value)
+
         var header_list = CurlList(headers._inner)
         # The easy handle takes ownership of the list, and frees it when it is reset below.
         _ = easy.http_headers(header_list^)
@@ -281,7 +300,7 @@ def _configure[
         raise Error(stage, " ", e)
 
 
-struct Session(Movable):
+struct Session:
     """A Session object to manage and persist settings across multiple HTTP requests."""
 
     var easy: Easy
@@ -416,18 +435,11 @@ struct Session(Movable):
         var response: Optional[Response] = None
         var stage: StaticString = ""
         try:
-            # A file is read through this, which can rewind it if it has to be sent again.
-            # libcurl points at it until the transfer ends.
-            var upload: Optional[FileUpload] = None
-            if case .file(file) = data:
-                upload = FileUpload(file[])
-
             _configure[method](
                 self.easy,
                 url,
                 headers^,
                 data,
-                upload,
                 query_parameters,
                 auth,
                 allow_redirects.or_else(self.allow_redirects),
@@ -469,15 +481,14 @@ struct Session(Movable):
                     var should_retry = perform_result != Result.OK or retry.should_retry(status_code)
                     # A file was read by the last attempt. If it cannot be rewound, sending the rest
                     # of it would look like success, so that attempt's result stands.
-                    if should_retry and attempt < retry.max_retries and (not upload or upload.value().seek(0)):
+                    if should_retry and attempt < retry.max_retries and data.rewind():
                         attempt += 1
                         sleep(retry.backoff_time(attempt))
                         continue
 
                 # Retries (if any) are exhausted.
                 break
-            _ = upload  # libcurl read from this until now.
-            _ = idle_timer  # And from this.
+            _ = idle_timer  # libcurl read from this until now.
 
             if perform_result == Result.OK:
                 response = Response(
@@ -505,7 +516,7 @@ struct Session(Movable):
         return response.take()
 
     def stream[
-        A: Auth = NoAuth, //, method: RequestMethod = RequestMethod.GET
+        A: Auth = NoAuth, //, method: RequestMethod = .get
     ](
         mut self,
         var url: String,
@@ -558,7 +569,7 @@ struct Session(Movable):
         return self._stream[method](url, headers^, List[Byte](), query_parameters, auth, allow_redirects)
 
     def stream[
-        A: Auth = NoAuth, //, method: RequestMethod = RequestMethod.POST
+        A: Auth = NoAuth, //, method: RequestMethod = .post
     ](
         mut self,
         var url: String,
@@ -611,7 +622,7 @@ struct Session(Movable):
         return self._stream[method](url, headers^, List[Byte](json.as_bytes()), query_parameters, auth, allow_redirects)
 
     def stream[
-        A: Auth = NoAuth, //, method: RequestMethod = RequestMethod.POST
+        A: Auth = NoAuth, //, method: RequestMethod = .post
     ](
         mut self,
         var url: String,
@@ -663,7 +674,7 @@ struct Session(Movable):
         )
 
     def stream[
-        T: Deinitable, A: Auth = NoAuth, //, method: RequestMethod = RequestMethod.POST
+        T: Deinitable, A: Auth = NoAuth, //, method: RequestMethod = .post
     ](
         mut self,
         var url: String,
@@ -721,7 +732,7 @@ struct Session(Movable):
         return self._stream[method](url, headers^, List[Byte](json.as_bytes()), query_parameters, auth, allow_redirects)
 
     def stream[
-        mut: Bool, origin: Origin[mut=mut], A: Auth = NoAuth, //, method: RequestMethod = RequestMethod.POST
+        mut: Bool, origin: Origin[mut=mut], A: Auth = NoAuth, //, method: RequestMethod = .post
     ](
         mut self,
         var url: String,
@@ -768,13 +779,63 @@ struct Session(Movable):
         """
         return self._stream[method](url, headers^, List[Byte](data), query_parameters, auth, allow_redirects)
 
+    def stream[
+        A: Auth = NoAuth, //, method: RequestMethod = .post
+    ](
+        mut self,
+        var url: String,
+        data: FileHandle,
+        var headers: Headers = Headers(),
+        query_parameters: Dict[String, String] = {},
+        auth: Optional[A] = None,
+        allow_redirects: Optional[Bool] = None,
+    ) raises RequestError -> StreamingResponse:
+        """Sends a request with the contents of a file, and returns as soon as the response's headers arrive.
+
+        The file is sent from its current position. It may be closed once this returns, even if the server has
+        not received all of it yet. A file that cannot be rewound, such as a pipe, is not retried.
+
+        See `stream` without `data` for how timeouts, retries and the session apply.
+
+        Parameters:
+            A: The concrete `Auth` scheme type, inferred from `auth`.
+            method: The HTTP method to use for the request.
+
+        Args:
+            url: The URL to which the request is sent.
+            data: The open file to send.
+            headers: HTTP headers to include in the request.
+            query_parameters: Query parameters to include in the request.
+            auth: An optional authentication scheme to apply to the request.
+            allow_redirects: Per-request override for following redirects; falls back to the session default when None.
+
+        Returns:
+            The response. Its status and headers have been received, and its body is read from it.
+
+        Raises:
+            RequestError: If the request fails before the response's headers have been received.
+
+        #### Examples:
+        ```mojo
+        from floki.session import Session
+
+        def main() raises:
+            var session = Session()
+            with open("data.json", "r") as file:
+                var response = session.stream("https://httpbingo.org/anything", data=file)
+                while case .some(line) = response.next_line():
+                    print(line)
+        ```
+        """
+        return self._stream[method](url, headers^, _upload(data), query_parameters, auth, allow_redirects)
+
     def _stream[
         method: RequestMethod, A: Auth
     ](
         mut self,
         url: String,
         var headers: Headers,
-        var body: List[Byte],
+        var body: RequestBody,
         query_parameters: Dict[String, String],
         auth: Optional[A],
         allow_redirects: Optional[Bool],
@@ -813,9 +874,7 @@ struct Session(Movable):
                 easy,
                 url,
                 headers^,
-                # The handler keeps the body, whose storage stays at the same address when it moves.
-                RequestData(Span(body)),
-                None,
+                body.view(),  # The handler keeps the body, whose contents stay in place when it moves.
                 query_parameters,
                 auth,
                 follow_redirects,
@@ -842,7 +901,8 @@ struct Session(Movable):
 
             if case .some(retry) = self.retry:
                 var should_retry = failure != Result.OK or retry.should_retry(transfer.handler()._status)
-                if should_retry and attempt < retry.max_retries:
+                # As in `send`, a file that cannot be rewound is sent only once.
+                if should_retry and attempt < retry.max_retries and transfer.handler().request_body.view().rewind():
                     attempt += 1
                     sleep(retry.backoff_time(attempt))
                     try:
@@ -917,7 +977,7 @@ struct Session(Movable):
             var r = session.get("https://httpbin.org/get", auth=BasicAuth("user", "pass"))
         ```
         """
-        return self.send[RequestMethod.GET](
+        return self.send[.get](
             url=url,
             headers=headers^,
             data=RequestData(List[Byte]()),
@@ -975,7 +1035,7 @@ struct Session(Movable):
             raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
 
         var json_data = json.as_bytes()
-        return self.send[RequestMethod.POST](
+        return self.send[.post](
             url=url,
             headers=headers^,
             data=RequestData(json_data),
@@ -1027,7 +1087,7 @@ struct Session(Movable):
         if "Content-Type" not in headers:
             headers["Content-Type"] = "application/x-www-form-urlencoded"
         var encoded = data.encode()
-        return self.send[RequestMethod.POST](
+        return self.send[.post](
             url=url,
             headers=headers^,
             data=RequestData(encoded.as_bytes()),
@@ -1090,7 +1150,7 @@ struct Session(Movable):
             raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
 
         var json_data = json.as_bytes()
-        return self.send[RequestMethod.POST](
+        return self.send[.post](
             url=url,
             headers=headers^,
             data=RequestData(json_data),
@@ -1140,7 +1200,7 @@ struct Session(Movable):
             var r = session.post("https://httpbin.org/post", data="hello".as_bytes())
         ```
         """
-        return self.send[RequestMethod.POST](
+        return self.send[.post](
             url=url,
             headers=headers^,
             data=RequestData[ImmOrigin(origin)](data),
@@ -1189,10 +1249,11 @@ struct Session(Movable):
                 var r = session.post("https://httpbin.org/post", data=file)
         ```
         """
-        return self.send[RequestMethod.POST](
+        var upload = _upload(data)
+        return self.send[.post](
             url=url,
             headers=headers^,
-            data=RequestData(Pointer(to=data)),
+            data=RequestData(Pointer(to=upload)),
             query_parameters=query_parameters,
             auth=auth,
             allow_redirects=allow_redirects,
@@ -1250,7 +1311,7 @@ struct Session(Movable):
             raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
 
         var json_data = json.as_bytes()
-        return self.send[RequestMethod.QUERY](
+        return self.send[.query](
             url=url,
             headers=headers^,
             data=RequestData(json_data),
@@ -1302,7 +1363,7 @@ struct Session(Movable):
         if "Content-Type" not in headers:
             headers["Content-Type"] = "application/x-www-form-urlencoded"
         var encoded = data.encode()
-        return self.send[RequestMethod.QUERY](
+        return self.send[.query](
             url=url,
             headers=headers^,
             data=RequestData(encoded.as_bytes()),
@@ -1365,7 +1426,7 @@ struct Session(Movable):
             raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
 
         var json_data = json.as_bytes()
-        return self.send[RequestMethod.QUERY](
+        return self.send[.query](
             url=url,
             headers=headers^,
             data=RequestData(json_data),
@@ -1418,7 +1479,7 @@ struct Session(Movable):
             var r = session.query("https://httpbingo.org/anything", data="SELECT 1".as_bytes(), headers={"Content-Type": "application/sql"})
         ```
         """
-        return self.send[RequestMethod.QUERY](
+        return self.send[.query](
             url=url,
             headers=headers^,
             data=RequestData[ImmOrigin(origin)](data),
@@ -1473,10 +1534,11 @@ struct Session(Movable):
                 var r = session.query("https://httpbingo.org/anything", data=file, headers={"Content-Type": "application/json"})
         ```
         """
-        return self.send[RequestMethod.QUERY](
+        var upload = _upload(data)
+        return self.send[.query](
             url=url,
             headers=headers^,
-            data=RequestData(Pointer(to=data)),
+            data=RequestData(Pointer(to=upload)),
             query_parameters=query_parameters,
             auth=auth,
             allow_redirects=allow_redirects,
@@ -1530,7 +1592,7 @@ struct Session(Movable):
             raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
 
         var json_data = json.as_bytes()
-        return self.send[RequestMethod.PUT](
+        return self.send[.put](
             url=url,
             headers=headers^,
             data=RequestData(json_data),
@@ -1594,7 +1656,7 @@ struct Session(Movable):
             raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
 
         var json_bytes = json_data.as_bytes()
-        return self.send[RequestMethod.PUT](
+        return self.send[.put](
             url=url,
             headers=headers^,
             data=RequestData(json_bytes),
@@ -1644,7 +1706,7 @@ struct Session(Movable):
             var r = session.put("https://httpbin.org/put", data="hello".as_bytes())
         ```
         """
-        return self.send[RequestMethod.PUT](
+        return self.send[.put](
             url=url,
             headers=headers^,
             data=RequestData[ImmOrigin(origin)](data),
@@ -1693,10 +1755,11 @@ struct Session(Movable):
                 var r = session.put("https://httpbin.org/put", data=file)
         ```
         """
-        return self.send[RequestMethod.PUT](
+        var upload = _upload(data)
+        return self.send[.put](
             url=url,
             headers=headers^,
-            data=Pointer(to=data),
+            data=RequestData(Pointer(to=upload)),
             query_parameters=query_parameters,
             auth=auth,
             allow_redirects=allow_redirects,
@@ -1739,7 +1802,7 @@ struct Session(Movable):
             var r = session.delete("https://httpbin.org/delete")
         ```
         """
-        return self.send[RequestMethod.DELETE](
+        return self.send[.delete](
             url=url,
             headers=headers^,
             data=RequestData(List[Byte]()),
@@ -1796,7 +1859,7 @@ struct Session(Movable):
             raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
 
         var json_data = json.as_bytes()
-        return self.send[RequestMethod.PATCH](
+        return self.send[.patch](
             url=url,
             headers=headers^,
             data=RequestData(json_data),
@@ -1859,7 +1922,7 @@ struct Session(Movable):
             raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
 
         var json_data = json.as_bytes()
-        return self.send[RequestMethod.PATCH](
+        return self.send[.patch](
             url=url,
             headers=headers^,
             data=RequestData(json_data),
@@ -1909,7 +1972,7 @@ struct Session(Movable):
             var r = session.patch("https://httpbin.org/patch", data="hello".as_bytes())
         ```
         """
-        return self.send[RequestMethod.PATCH](
+        return self.send[.patch](
             url=url,
             headers=headers^,
             data=RequestData[ImmOrigin(origin)](data),
@@ -1958,10 +2021,11 @@ struct Session(Movable):
                 var r = session.patch("https://httpbin.org/patch", data=file)
         ```
         """
-        return self.send[RequestMethod.PATCH](
+        var upload = _upload(data)
+        return self.send[.patch](
             url=url,
             headers=headers^,
-            data=Pointer(to=data),
+            data=RequestData(Pointer(to=upload)),
             query_parameters=query_parameters,
             auth=auth,
             allow_redirects=allow_redirects,
@@ -2004,7 +2068,7 @@ struct Session(Movable):
             var r = session.head("https://httpbin.org/get")
         ```
         """
-        return self.send[RequestMethod.HEAD](
+        return self.send[.head](
             url=url,
             headers=headers^,
             data=RequestData(List[Byte]()),
@@ -2050,7 +2114,7 @@ struct Session(Movable):
             var r = session.options("https://httpbin.org/get")
         ```
         """
-        return self.send[RequestMethod.OPTIONS](
+        return self.send[.options](
             url=url,
             headers=headers^,
             data=RequestData(List[Byte]()),

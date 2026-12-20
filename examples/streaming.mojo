@@ -13,8 +13,9 @@ def main() raises -> None:
 
     # A JSON document per line
     var lines = session.stream("https://httpbingo.org/stream/3")
-    while case .some(line) = lines.next_line():
+    for line in lines.lines():
         print(line)
+    lines.raise_if_error()  # A `for` loop can't raise the error that ended it.
 
     # A download, without holding all of it in memory
     var download = session.stream("https://httpbingo.org/bytes/100000")

@@ -2,6 +2,7 @@
 from floki.body import Body
 from floki.callbacks import is_connected
 from floki.cookie.cookie_jar import CookieJar
+from floki.data import RequestBody
 from floki.errors import RequestError
 from floki.events import ServerSentEvent, _EventParser, _LineBuffer
 from floki.headers import Headers
@@ -34,8 +35,8 @@ struct _ResponseHandler(Movable, TransferHandler):
     comptime wants_header = True
     comptime wants_progress = True
 
-    var request_body: List[Byte]
-    """The request's body. libcurl points at its storage, and may still be sending it while the response is read."""
+    var request_body: RequestBody
+    """The request's body. libcurl points at its contents, and may still be sending it while the response is read."""
     var received: List[Byte]
     """The response data that has not been read yet."""
     var follow_redirects: Bool
@@ -51,7 +52,7 @@ struct _ResponseHandler(Movable, TransferHandler):
     var _uploaded: Int
     """How much of the request's body was sent at the last progress report."""
 
-    def __init__(out self, var request_body: List[Byte], follow_redirects: Bool):
+    def __init__(out self, var request_body: RequestBody, follow_redirects: Bool):
         self.request_body = request_body^
         self.received = List[Byte]()
         self.follow_redirects = follow_redirects
@@ -258,8 +259,8 @@ struct StreamingResponse(Boolable, Movable):
     """An HTTP response whose body is read while it arrives, as returned by `Session.stream`.
 
     The status and headers are there from the start. The body is not: read it with one of `next_chunk`,
-    `next_line`, `next_event`, `read` and `write_to`. Each continues where the one before stopped, and
-    nothing is kept once it has been returned.
+    `next_line`, `next_event`, `read` and `write_to`, or loop over `chunks`, `lines` or `events`. Each continues
+    where the one before stopped, and nothing is kept once it has been returned.
 
     Data is only received during those calls. When the caller is slow, the server has to wait, so a large
     body does not fill the memory.
@@ -286,6 +287,8 @@ struct StreamingResponse(Boolable, Movable):
     """The state of `next_event`."""
     var _idle_timeout: Optional[Float64]
     """The longest wait for more data, in seconds."""
+    var _loop_error: Optional[RequestError]
+    """What ended a `for` loop over the body, if it was not the end of the body."""
 
     def __init__(out self, *, var _transfer: _Transfer, idle_timeout: Optional[Float64]) raises:
         """Constructs a response from a transfer whose headers have been received.
@@ -306,6 +309,7 @@ struct StreamingResponse(Boolable, Movable):
         self._buffer = _LineBuffer()
         self._events = _EventParser()
         self._idle_timeout = idle_timeout
+        self._loop_error = None
 
     def __enter__(var self) -> Self:
         """Context manager entry point.
@@ -474,6 +478,93 @@ struct StreamingResponse(Boolable, Movable):
                 return event.copy()
         return None
 
+    def chunks(mut self) -> ChunkIterator[origin_of(self)]:
+        """Returns an iterator over the rest of the body as it arrives, for a `for` loop.
+
+        A `for` loop cannot raise, so if the connection fails, the loop just ends. Always call `raise_if_error`
+        after it: otherwise a body that was cut off looks complete. `next_chunk` raises by itself instead.
+
+        The loop can be left early, and the rest of the body read in any other way.
+
+        Returns:
+            The iterator, which borrows this response.
+
+        #### Examples:
+        ```mojo
+        from floki.session import Session
+
+        def main() raises:
+            var session = Session()
+            var response = session.stream("https://httpbingo.org/drip")
+            for chunk in response.chunks():
+                print(len(chunk), "bytes")
+            response.raise_if_error()
+        ```
+        """
+        return ChunkIterator(Pointer(to=self))
+
+    def lines(mut self) -> LineIterator[origin_of(self)]:
+        """Returns an iterator over the remaining lines of the body, for a `for` loop.
+
+        A `for` loop cannot raise, so if the connection fails, the loop just ends. Always call `raise_if_error`
+        after it: otherwise a body that was cut off looks complete. `next_line` raises by itself instead.
+
+        The loop can be left early, and the rest of the body read in any other way.
+
+        Returns:
+            The iterator, which borrows this response.
+
+        #### Examples:
+        ```mojo
+        from floki.session import Session
+
+        def main() raises:
+            var session = Session()
+            var response = session.stream("https://httpbingo.org/stream/3")
+            for line in response.lines():
+                print(line)
+            response.raise_if_error()
+        ```
+        """
+        return LineIterator(Pointer(to=self))
+
+    def events(mut self) -> EventIterator[origin_of(self)]:
+        """Returns an iterator over the remaining server-sent events, for a `for` loop.
+
+        A `for` loop cannot raise, so if the connection fails, the loop just ends. Always call `raise_if_error`
+        after it: otherwise a body that was cut off looks complete. `next_event` raises by itself instead.
+
+        The loop can be left early, and the rest of the body read in any other way.
+
+        Returns:
+            The iterator, which borrows this response.
+
+        #### Examples:
+        ```mojo
+        from floki.session import Session
+
+        def main() raises:
+            var session = Session()
+            var response = session.stream("https://httpbingo.org/sse")
+            for event in response.events():
+                print(event.event, event.data)
+            response.raise_if_error()
+        ```
+        """
+        return EventIterator(Pointer(to=self))
+
+    def raise_if_error(self) raises RequestError:
+        """Raises the error that ended a loop over `chunks`, `lines` or `events`, if there was one.
+
+        This raises each time it is called after such a loop. It does nothing if the loop reached the end of the
+        body, or was left early.
+
+        Raises:
+            RequestError: The error that ended the loop.
+        """
+        if case .some(error) = self._loop_error:
+            raise error.copy()
+
     def read(mut self) raises RequestError -> Body:
         """Waits for the rest of the body, and returns it as a whole.
 
@@ -559,3 +650,144 @@ struct StreamingResponse(Boolable, Movable):
         except e:
             raise RequestError(e^)
         self._buffer.push(self._transfer.take_received())
+
+
+struct ChunkIterator[origin: MutOrigin](Iterator, Movable):
+    """Iterates over the chunks of a `StreamingResponse`, which keeps the error if that fails.
+
+    Parameters:
+        origin: The origin of the response.
+    """
+
+    comptime Element = List[Byte]
+    """The type of elements produced by this iterator."""
+
+    var _response: Pointer[StreamingResponse, Self.origin]
+    """The response to read from."""
+
+    def __init__(out self, response: Pointer[StreamingResponse, Self.origin]):
+        """Constructs an iterator.
+
+        Args:
+            response: The response to read from.
+        """
+        self._response = response
+
+    def __iter__(var self) -> Self:
+        """Returns this iterator, so that a `for` loop can use it.
+
+        Returns:
+            The iterator.
+        """
+        return self^
+
+    def __next__(mut self) raises StopIteration -> Self.Element:
+        """Waits for the next element.
+
+        Returns:
+            The next element.
+
+        Raises:
+            StopIteration: At the end of the body, or after an error, which `raise_if_error` then raises.
+        """
+        try:
+            var next = self._response[].next_chunk()
+            if next:
+                return next.take()
+        except e:
+            self._response[]._loop_error = e^
+        raise StopIteration()
+
+
+struct LineIterator[origin: MutOrigin](Iterator, Movable):
+    """Iterates over the lines of a `StreamingResponse`, which keeps the error if that fails.
+
+    Parameters:
+        origin: The origin of the response.
+    """
+
+    comptime Element = String
+    """The type of elements produced by this iterator."""
+
+    var _response: Pointer[StreamingResponse, Self.origin]
+    """The response to read from."""
+
+    def __init__(out self, response: Pointer[StreamingResponse, Self.origin]):
+        """Constructs an iterator.
+
+        Args:
+            response: The response to read from.
+        """
+        self._response = response
+
+    def __iter__(var self) -> Self:
+        """Returns this iterator, so that a `for` loop can use it.
+
+        Returns:
+            The iterator.
+        """
+        return self^
+
+    def __next__(mut self) raises StopIteration -> Self.Element:
+        """Waits for the next element.
+
+        Returns:
+            The next element.
+
+        Raises:
+            StopIteration: At the end of the body, or after an error, which `raise_if_error` then raises.
+        """
+        try:
+            var next = self._response[].next_line()
+            if next:
+                return next.take()
+        except e:
+            self._response[]._loop_error = e^
+        raise StopIteration()
+
+
+struct EventIterator[origin: MutOrigin](Iterator, Movable):
+    """Iterates over the server-sent events of a `StreamingResponse`, which keeps the error if that fails.
+
+    Parameters:
+        origin: The origin of the response.
+    """
+
+    comptime Element = ServerSentEvent
+    """The type of elements produced by this iterator."""
+
+    var _response: Pointer[StreamingResponse, Self.origin]
+    """The response to read from."""
+
+    def __init__(out self, response: Pointer[StreamingResponse, Self.origin]):
+        """Constructs an iterator.
+
+        Args:
+            response: The response to read from.
+        """
+        self._response = response
+
+    def __iter__(var self) -> Self:
+        """Returns this iterator, so that a `for` loop can use it.
+
+        Returns:
+            The iterator.
+        """
+        return self^
+
+    def __next__(mut self) raises StopIteration -> Self.Element:
+        """Waits for the next element.
+
+        Returns:
+            The next element.
+
+        Raises:
+            StopIteration: At the end of the body, or after an error, which `raise_if_error` then raises.
+        """
+        try:
+            var next = self._response[].next_event()
+            if next:
+                return next.take()
+        except e:
+            self._response[]._loop_error = e^
+        raise StopIteration()

@@ -109,8 +109,6 @@ def _handle_put[origin: ImmOrigin, //](mut easy: Easy, data: Pointer[FileUpload,
     comptime http_method = "PUT"
     _ = easy.custom_request(http_method).upload()
     _set_file_body(easy, data)
-    # TODO: Need a way to set the file read size.
-    # _ = easy.read_file_size(len(temp))
 
 
 def _handle_delete(mut easy: Easy) raises CurlError:

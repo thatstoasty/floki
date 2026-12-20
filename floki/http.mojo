@@ -352,21 +352,21 @@ struct Status(Equatable, TrivialRegisterPassable, Writable):
 enum RequestMethod(Equatable, ImplicitlyCopyable, Writable):
     """Represents the HTTP method used in an HTTP request, such as GET, POST, PUT, DELETE, etc."""
 
-    case GET
+    case get
     """The GET method is used to retrieve data from a server. It is a read-only operation and should not have any side effects on the server's state."""
-    case POST
+    case post
     """The POST method is used to submit data to a server, often resulting in a change in the server's state or side effects. It is commonly used for creating new resources or submitting form data."""
-    case PUT
+    case put
     """The PUT method is used to update an existing resource on the server or create a new resource if it does not exist. It is idempotent, meaning that multiple identical requests should have the same effect as a single request."""
-    case DELETE
+    case delete
     """The DELETE method is used to delete a resource on the server. It is also idempotent, meaning that multiple identical requests should have the same effect as a single request."""
-    case HEAD
+    case head
     """The HEAD method is similar to GET, but it only retrieves the headers of a resource without the body. It is often used to check if a resource exists or to retrieve metadata about a resource without downloading the entire content."""
-    case PATCH
+    case patch
     """The PATCH method is used to apply partial modifications to a resource on the server. It is not idempotent, meaning that multiple identical requests may have different effects."""
-    case OPTIONS
+    case options
     """The OPTIONS method is used to describe the communication options for the target resource. It allows clients to discover which HTTP methods are supported by the server for a specific resource."""
-    case QUERY
+    case query
     """The QUERY method (RFC 10008) asks the server to process the request body and return the result. Like GET it is safe and idempotent, but the query travels in the body instead of the URL."""
 
     def __init__(out self, s: StringSpan) raises:
@@ -379,21 +379,21 @@ enum RequestMethod(Equatable, ImplicitlyCopyable, Writable):
             Error: If the string does not match a known HTTP method.
         """
         if s == "GET":
-            self = .GET
+            self = .get
         elif s == "POST":
-            self = .POST
+            self = .post
         elif s == "PUT":
-            self = .PUT
+            self = .put
         elif s == "DELETE":
-            self = .DELETE
+            self = .delete
         elif s == "HEAD":
-            self = .HEAD
+            self = .head
         elif s == "PATCH":
-            self = .PATCH
+            self = .patch
         elif s == "OPTIONS":
-            self = .OPTIONS
+            self = .options
         elif s == "QUERY":
-            self = .QUERY
+            self = .query
         else:
             raise Error("Invalid HTTP method: ", s)
 
@@ -404,19 +404,19 @@ enum RequestMethod(Equatable, ImplicitlyCopyable, Writable):
             writer: The writer to which the method name will be written.
         """
         match self:
-            case .GET:
+            case .get:
                 writer.write("GET")
-            case .POST:
+            case .post:
                 writer.write("POST")
-            case .PUT:
+            case .put:
                 writer.write("PUT")
-            case .DELETE:
+            case .delete:
                 writer.write("DELETE")
-            case .HEAD:
+            case .head:
                 writer.write("HEAD")
-            case .PATCH:
+            case .patch:
                 writer.write("PATCH")
-            case .OPTIONS:
+            case .options:
                 writer.write("OPTIONS")
-            case .QUERY:
+            case .query:
                 writer.write("QUERY")

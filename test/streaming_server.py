@@ -101,16 +101,35 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.body(b"", 404)
 
+    def read_body(self):
+        if self.headers.get("Transfer-Encoding") != "chunked":
+            return self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        data = b""
+        while size := int(self.rfile.readline(), 16):
+            data += self.rfile.read(size)
+            self.rfile.readline()
+        self.rfile.readline()
+        return data
+
     def do_POST(self):
+        global flaky_requests
         if self.path == "/reject-early":
             # Answer before reading the body, then read it slowly.
             self.head(Transfer_Encoding="chunked")
             self.chunk(b"early")
-            received = self.rfile.read(int(self.headers["Content-Length"]))
-            self.chunk(b" %d %d" % (len(received), received.count(b"y")))
+            time.sleep(0.3)
+            data = self.read_body()
+            self.chunk(b" %d %d" % (len(data), data.count(b"y")))
             self.chunk(b"")
+        elif self.path == "/redirect":
+            self.read_body()
+            self.body(b"", 307, Location="/echo")
+        elif self.path == "/flaky":
+            data = self.read_body()
+            flaky_requests += 1
+            self.body(data, 200 if flaky_requests % 3 == 0 else 503)
         else:
-            data = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            data = self.read_body()
             self.body(
                 self.command.encode() + b" " + self.headers.get("Content-Type", "-").encode() + b" " + data
             )

@@ -213,7 +213,7 @@ def main() raises -> None:
 | `read()` | The rest of the body, e.g. `response.read().as_json()`. |
 | `write_to(path)` | Writes the rest of the body to a file, and returns its size. |
 
-Pass `data` to send a POST, or name another method. For example, to read server-sent events
+Pass `data` to send a POST, or name another method. It can be anything that `post` takes, including an open file. For example, to read server-sent events
 from an API that takes JSON:
 
 ```mojo
@@ -228,16 +228,32 @@ def main() raises -> None:
     while case .some(event) = response.next_event():
         print(event.event, event.data)
 
-    var updated = session.stream[RequestMethod.PUT]("https://api.example.com/chat", data={"prompt": "Hi"})
+    var updated = session.stream[.put]("https://api.example.com/chat", data={"prompt": "Hi"})
 ```
 
 - These methods raise a `RequestError` if the connection fails, so a body that was cut off
-  does not look complete. This is also why they are not a `for` loop, which cannot raise.
+  does not look complete.
 - `Timeout.total` ends when the headers arrive. Use `Timeout.idle` to limit each wait for more data.
 - Retries stop once `stream` returns, since part of the body may have been used by then.
 - The session stays usable during a stream, also for other streams, which share its cookies and
   connections. Use a session and its streams from one thread at a time.
 - The connection is closed when the response is no longer used, or with `close()`.
+
+`chunks()`, `lines()` and `events()` do the same in a `for` loop. Mojo's `for` loops cannot raise,
+so a failed connection just ends the loop. Always call `raise_if_error()` after it, or a body that
+was cut off looks complete:
+
+```mojo
+from floki.session import Session
+
+def main() raises -> None:
+    var session = Session()
+    var response = session.stream("https://httpbingo.org/stream/3")
+    response.raise_for_status()
+    for line in response.lines():
+        print(line)
+    response.raise_if_error()
+```
 
 ### Handling request errors
 
@@ -396,7 +412,7 @@ def main() raises -> None:
 
 ### TODO: Features
 
-- Streaming uploads from a file with `Session.stream`, and free functions for streaming.
+- Free functions for streaming.
 - `multipart/form-data` file uploads (files=): today only `x-www-form-urlencoded` is supported, so real file uploads aren't possible.
 - Response encoding awareness: `as_text()` assumes UTF-8 and raises otherwise; it ignores the charset in `Content-Type`. At minimum, expose a lossy decode fallback.
 - `Accept-Encoding` / transparent decompression: ability to set it so gzip/deflate responses come back decoded (libcurl does this if you enable it).

@@ -9,7 +9,7 @@ from floki.session import Session
 from floki.streaming import StreamingResponse
 from floki.timeout import Timeout
 from harness import TEST_ENDPOINT, run_suite
-from std.os import getenv, remove, setenv
+from std.os import getenv, listdir, remove, setenv
 from std.pathlib import Path
 from std.subprocess import run
 from std.testing import TestSuite, assert_equal, assert_false, assert_true
@@ -174,7 +174,7 @@ def test_empty_body_and_trailers() raises -> None:
     assert_false(Bool(empty.next_chunk()))
     var trailers = session.stream(_url("/trailers"))
     assert_equal(_text(trailers), "body")
-    var head = session.stream[RequestMethod.HEAD](String(TEST_ENDPOINT, "/get"))
+    var head = session.stream[.head](String(TEST_ENDPOINT, "/get"))
     assert_equal(head.status, Status.OK)
     assert_false(Bool(head.next_chunk()))
 
@@ -233,6 +233,76 @@ def test_dropped_connection_raises_after_the_data() raises -> None:
                     pass
         assert_true(dropped)
     assert_equal(String(from_utf8_lossy=response.next_chunk().value()), "part")
+
+
+def _loop_outcome(response: StreamingResponse) -> String:
+    """Returns which error `raise_if_error` raises."""
+    try:
+        response.raise_if_error()
+    except e:
+        match e:
+            case .connection(_):
+                return "connection"
+            case .timeout(_):
+                return "timeout"
+            case _:
+                return String(e)
+    return "nothing"
+
+
+def test_loops_read_to_the_end() raises -> None:
+    var session = Session()
+    var by_chunk = session.stream(_url("/large"))
+    var total = 0
+    for chunk in by_chunk.chunks():
+        total += len(chunk)
+    by_chunk.raise_if_error()
+    assert_equal(total, 65536 * 1600)
+
+    var by_event = session.stream(_url("/events"))
+    var data = List[String]()
+    for event in by_event.events():
+        data.append(event.data)
+    by_event.raise_if_error()
+    assert_equal(data, ["0", "1", "2"])
+
+
+def test_error_in_a_loop_is_kept() raises -> None:
+    var session = Session(timeout=Timeout(idle=0.3))
+    var dropped = session.stream(_url("/dropped"))
+    assert_equal(_loop_outcome(dropped), "nothing")
+    var lines = List[String]()
+    for line in dropped.lines():
+        lines.append(line)
+    assert_equal(lines, ["one", "two"])
+    # Checking once does not make it go away.
+    for _ in range(2):
+        assert_equal(_loop_outcome(dropped), "connection")
+
+    var stalled = session.stream(_url("/stalled"))
+    var received = List[Byte]()
+    for chunk in stalled.chunks():
+        received.extend(Span(chunk))
+    assert_equal(String(from_utf8_lossy=received), "start")
+    assert_equal(_loop_outcome(stalled), "timeout")
+
+    var events = session.stream(_url("/dropped"))
+    for _ in events.events():
+        assert_true(False, "there are no events")
+    assert_equal(_loop_outcome(events), "connection")
+
+
+def test_leaving_a_loop_early() raises -> None:
+    var session = Session()
+    var response = session.stream(_url("/events"))
+    for event in response.events():
+        assert_equal(event.data, "0")
+        break
+    response.raise_if_error()
+    assert_equal(response.next_event().value().data, "1")
+    for event in response.events():
+        assert_equal(event.data, "2")
+    response.raise_if_error()
 
 
 def _fails_to_stream(mut session: Session, path: String) raises -> String:
@@ -358,7 +428,7 @@ def test_request_bodies() raises -> None:
     var session = Session()
     var json = session.stream(_url("/echo"), data={"a": "b"})
     assert_equal(_text(json), 'POST application/json {"a":"b"}')
-    var value = session.stream[RequestMethod.PUT](_url("/echo"), data=Point(1))
+    var value = session.stream[.put](_url("/echo"), data=Point(1))
     assert_equal(_text(value), 'PUT application/json {"x":1}')
     var form = session.stream(_url("/echo"), data=FormData({"a": "b"}))
     assert_equal(_text(form), "POST application/x-www-form-urlencoded a=b")
@@ -374,6 +444,61 @@ def test_body_is_still_sent_after_the_response_starts() raises -> None:
     response = session.stream(_url("/reject-early"), data=Span(List[Byte](length=size, fill=Byte(ord("y")))))
     assert_equal(response.status, Status.OK)
     assert_equal(_text(response), String("early ", size, " ", size))
+
+
+def test_stream_a_file() raises -> None:
+    var session = Session(retry=Retry(max_retries=2, status_forcelist=[503]))
+    var content: String
+    with open("test/data/file.json", "r") as f:
+        content = f.read()
+    for path in ["/echo", "/redirect"]:
+        with open("test/data/file.json", "r") as f:
+            var response = session.stream(_url(path), data=f, headers={"Content-Type": "text/plain"})
+            assert_equal(_text(response), "POST text/plain " + content)
+            # Sending the file does not move the caller's position.
+            assert_equal(f.read(), content)
+    # A retry starts where the first attempt did.
+    with open("test/data/file.json", "r") as f:
+        _ = f.seek(5)
+        var response = session.stream(_url("/flaky"), data=f)
+        assert_equal(response.status, Status.OK)
+        assert_equal(_text(response), String(content[byte=5:]))
+
+
+def test_file_may_be_closed_while_it_is_sent() raises -> None:
+    var session = Session()
+    var size = 20_000_000
+    var path = Path(getenv("FLOKI_STREAMING_FILE") + ".upload")
+    path.write_bytes(List[Byte](length=size, fill=Byte(ord("y"))))
+    var response: StreamingResponse
+    with open(path, "r") as f:
+        response = session.stream(_url("/reject-early"), data=f)
+    remove(path)
+    assert_equal(_text(response), String("early ", size, " ", size))
+
+
+def test_pipe_is_sent_once() raises -> None:
+    var session = Session(retry=Retry(max_retries=2, status_forcelist=[503]))
+    var path = getenv("FLOKI_STREAMING_FILE") + ".pipe"
+    _ = run(String("mkfifo ", path, " && (printf piped > ", path, " &) > /dev/null 2>&1"))
+    with open(path, "r") as f:
+        var response = session.stream(_url("/flaky"), data=f)
+        # A retry would have nothing left to send.
+        assert_equal(_text(response), "piped")
+    remove(path)
+
+
+def test_sent_files_are_closed() raises -> None:
+    var session = Session()
+    with open("test/data/file.json", "r") as f:
+        _ = session.post(_url("/echo"), data=f)
+        var before = len(listdir("/dev/fd"))
+        for _ in range(10):
+            _ = session.post(_url("/echo"), data=f)
+            var response = session.stream(_url("/echo"), data=f)
+            _ = response.read()
+        assert_equal(len(listdir("/dev/fd")), before)
+    _ = session^  # Its own descriptors must stay open until they have been counted.
 
 
 # --- Sharing with the session ---

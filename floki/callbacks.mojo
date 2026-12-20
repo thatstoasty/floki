@@ -10,10 +10,11 @@ from mojo_curl.curl.types import (
     curl_off_t,
 )
 from mojo_curl.info import Info
-from std.ffi import c_char, c_double, c_int, c_size_t, get_errno
+from std.ffi import ErrNo, c_char, c_double, c_int, c_size_t, external_call, get_errno
+from std.io import BorrowedFileDescriptor, FileDescriptor
 from std.memory import unsafe_memcpy
-from std.os import SEEK_CUR, SEEK_SET
-from std.sys import stderr
+from std.os import SEEK_CUR
+from std.sys import size_of, stderr
 from std.time import perf_counter_ns
 
 
@@ -99,43 +100,85 @@ def read_callback(
     return 0
 
 
-struct FileUpload(Copyable):
-    """A file being sent as a request body, which can be rewound to send it again."""
+struct FileUpload(Movable):
+    """A file being sent as a request body, which can be rewound to send it again.
 
-    var file: ImmPointer[FileHandle, ImmUntrackedOrigin]
-    """The file to read from, which must outlive the transfer."""
-    var start: Optional[Int]
+    This has its own descriptor for the file, so the caller may close theirs while it is being sent.
+    """
+
+    var _fd: FileDescriptor
+    """A duplicate of the file's descriptor, which this closes."""
+    var _start: Optional[Int]
     """Where the body starts in the file, or `None` if the file cannot be rewound (a pipe, say)."""
+    var _position: Int
+    """How much of the body has been read."""
 
-    def __init__(out self, file: FileHandle):
+    def __init__(out self, file: FileHandle) raises:
         """Constructs an upload that starts at the file's current position.
 
         Args:
-            file: The open file to send. It must outlive the transfer.
-        """
-        # SAFETY: the caller keeps the file open and in place for as long as this is used.
-        self.file = Pointer(to=file).unsafe_origin_cast[ImmUntrackedOrigin]()
-        try:
-            self.start = Int(file.seek(0, SEEK_CUR))
-        except:
-            self.start = None
+            file: The open file to send. Unless it is something like a pipe, its position does not change.
 
-    def seek(self, offset: Int) -> Bool:
+        Raises:
+            Error: If the file is not open, or too many files are.
+        """
+        self._fd = FileDescriptor(copy_borrowed=BorrowedFileDescriptor(file))
+        self._position = 0
+        self._start = None
+        try:
+            self._start = Int(file.seek(0, SEEK_CUR))
+        except:
+            pass  # It can still be sent once.
+
+    def __deinit__(deinit self):
+        """Closes the duplicate."""
+        try:
+            self._fd^.close()
+        except:
+            pass  # It was only read from, so no data is lost.
+
+    def _raw_fd(self) -> c_int:
+        """Returns the descriptor's number, which `pread` needs and the standard library does not give out."""
+        comptime assert size_of[FileDescriptor]() == size_of[c_int](), "FileDescriptor is no longer a single C int"
+        # SAFETY: a `FileDescriptor` consists of nothing but the number, as checked above.
+        return Pointer(to=self._fd).unsafe_bitcast[c_int]()[]
+
+    def seek(mut self, offset: Int) -> Bool:
         """Moves to a position in the body, so the next read continues from there.
 
         Args:
             offset: The position in bytes from the start of the body.
 
         Returns:
-            True if the file is now at that position, False if it cannot be rewound.
+            True if the next read starts at that position, False if the file cannot be rewound.
         """
-        guard case .some(start) = self.start else:
+        if not self._start:
             return False
-        try:
-            _ = self.file[].seek(start + offset, SEEK_SET)
-            return True
-        except:
-            return False
+        self._position = offset
+        return True
+
+    def read(mut self, buffer: MutPointer[c_char, _], size: c_size_t) -> Int:
+        """Reads the next part of the body.
+
+        Args:
+            buffer: Where to write it.
+            size: The most bytes to read.
+
+        Returns:
+            The number of bytes read, 0 at the end of the file, or -1 on error.
+        """
+        var fd = self._raw_fd()
+        while True:
+            var count: Int
+            if case .some(start) = self._start:
+                # The duplicate shares its position with the caller's file, so leave that alone.
+                count = external_call["pread", Int](fd, buffer, size, curl_off_t(start + self._position))
+            else:
+                count = external_call["read", Int](fd, buffer, size)
+            if count < 0 and get_errno() == ErrNo.EINTR:
+                continue
+            self._position += max(count, 0)
+            return count
 
 
 def fd_seek_callback(
@@ -185,13 +228,11 @@ def fd_read_callback(
     if buffer_size < 1:
         return 0
 
-    # Copy the data into the buffer
-    try:
-        var fd = upload[].file[]._get_raw_fd()
-        return c_size_t(fd.read_bytes(Span(unsafe_ptr=ptr.unsafe_bitcast[UInt8](), length=Int(buffer_size))))
-    except e:
-        print(t"fd_read_callback: Error reading from file descriptor: {e}. Errno: {get_errno()}", file=stderr)
+    var count = upload[].read(ptr, buffer_size)
+    if count < 0:
+        print(t"fd_read_callback: Error reading from file descriptor. Errno: {get_errno()}", file=stderr)
         return CURL_READFUNC_ABORT
+    return c_size_t(count)
 
 
 def is_connected(handle: CURL) -> Bool:

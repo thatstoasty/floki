@@ -43,7 +43,7 @@ def _assert_query_repeated(status_code: String) raises:
 
 
 def test_request_method_from_string() raises -> None:
-    assert_true(RequestMethod("QUERY") == RequestMethod.QUERY)
+    assert_true(RequestMethod("QUERY") == .query)
 
 
 def test_request_method_writes_its_name() raises -> None:

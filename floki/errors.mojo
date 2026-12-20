@@ -2,7 +2,7 @@
 from mojo_curl.easy import Result
 
 
-union RequestError(Movable, Writable):
+union RequestError(Copyable, Writable):
     """An error raised when an HTTP request fails before a usable response is received.
 
     Unlike `HTTPError` (which represents a response that *was* received but carried a
