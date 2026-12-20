@@ -1,4 +1,4 @@
-from emberjson import serialize
+from emberjson import to_json
 from flare.http import Extracted, Handler, HttpServer, PathInt, Request, Response, Router, ok
 from flare.prelude import *  # Request, Response, Router, HttpServer, ok, ok_json, SocketAddr, ...
 from slight import Connection
@@ -28,10 +28,11 @@ struct GetUserHandler(Copyable, Handler, Movable):
         var id = Int(req.param("id"))
         var stmt = db.prepare("SELECT id, name, email FROM users WHERE id = ? LIMIT 1;")
         var rows = stmt.query[User]((id,))
-        try:
-            return ok(serialize(next(rows)))
-        except:
+        var row = rows.next()
+        # Checked before `.value()`, which aborts the whole process on an empty `Optional`.
+        if not row:
             return Response(status=404, body=List("User not found".as_bytes()))
+        return ok(to_json(row.value()))
 
 
 def main() raises:

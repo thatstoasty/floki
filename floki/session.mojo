@@ -2,12 +2,21 @@
 import emberjson
 from floki.auth import Auth, NoAuth
 from floki.body import Body
-from floki.callbacks import read_callback, write_callback
+from floki.callbacks import write_callback
 from floki.cookie.cookie_jar import CookieJar
 from floki.data import RequestData
 from floki.errors import RequestError
 from floki.forms import FormData
-from floki.handlers import _handle_delete, _handle_head, _handle_options, _handle_patch, _handle_post, _handle_put
+from floki.handlers import (
+    _follow_query_redirects,
+    _handle_delete,
+    _handle_head,
+    _handle_options,
+    _handle_patch,
+    _handle_post,
+    _handle_put,
+    _handle_query,
+)
 from floki.headers import Headers
 from floki.http import Protocol, RequestMethod, Status
 from floki.proxy import Proxy
@@ -15,14 +24,14 @@ from floki.response import Response
 from floki.retry import Retry
 from floki.timeout import Timeout
 from floki.tls import TLS
-from mojo_curl.easy import Easy, Result
+from mojo_curl.easy import Easy
 from mojo_curl.list import CurlList
+from mojo_curl.result import Result
 from std.pathlib import Path
 from std.time import sleep
-from std.utils import Variant
 
 
-def _build_url_with_query(url: String, query_parameters: Dict[String, String], easy: Easy) raises -> String:
+def _build_url_with_query(url: String, query_parameters: Dict[String, String], mut easy: Easy) raises -> String:
     """Builds a URL with query parameters appended.
 
     Args:
@@ -105,7 +114,7 @@ struct Session(Movable):
         self.easy = Easy()
         self.allow_redirects = allow_redirects
         self.headers = Headers(materialize[Self.DEFAULT_HEADERS]())
-        self.headers.update(headers^)
+        self.headers.update(headers)
         self.verbose = verbose
         self.timeout = timeout^
         self.retry = retry^
@@ -113,7 +122,7 @@ struct Session(Movable):
         self.tls = tls^
         self.path_as_is = path_as_is
         if self.verbose:
-            self.raise_if_error(self.easy.verbose(), "Failed to set libcurl verbose mode:")
+            _ = self.easy.verbose()
 
     def __enter__(var self) -> Self:
         """Context manager entry point.
@@ -135,19 +144,6 @@ struct Session(Movable):
         handle deterministically rather than at end of scope.
         """
         self.easy^.close()
-
-    def raise_if_error(self, code: Result, message: StringSpan) raises Error:
-        """Raises an error if the libcurl result code indicates failure.
-
-        Args:
-            code: The libcurl result code to check.
-            message: The error message prefix to use if the code indicates failure.
-
-        Raises:
-            Error: If the code does not indicate success, with a message describing the error.
-        """
-        if code != Result.OK:
-            raise Error(message, " ", self.easy.describe_error(code))
 
     def send[
         origin: ImmOrigin, //, method: RequestMethod, A: Auth = NoAuth
@@ -188,109 +184,117 @@ struct Session(Movable):
         # by the setup calls, flattening it to an `Error` and losing its kind (timeout, TLS, etc.).
         var perform_result: Result
         var response: Optional[Response] = None
+        # What is being attempted, so a setup failure says which step libcurl rejected.
+        var stage: StaticString = "Failed to set URL:"
         try:
             # Set the url
             if query_parameters:
                 # Append the query parameters to the URL.
                 var full_url = _build_url_with_query(url, query_parameters, self.easy)
-                self.raise_if_error(self.easy.url(full_url), "Failed to set URL with query parameters:")
+                stage = "Failed to set URL with query parameters:"
+                _ = self.easy.url(full_url)
             else:
-                self.raise_if_error(self.easy.url(url), "Failed to set URL:")
+                stage = "Failed to set URL:"
+                _ = self.easy.url(url)
 
             # Set the buffer to load the response into
             var response_body = List[Byte](capacity=8192)
-            self.raise_if_error(
-                self.easy.write_data(Pointer(to=response_body).unsafe_bitcast[NoneType]()),
-                "Failed to set write data:",
-            )
+            stage = "Failed to set write data:"
+            _ = self.easy.write_data(Pointer(to=response_body).unsafe_bitcast[NoneType]())
 
             # Set the write callback to load the response data into the above buffer.
-            self.raise_if_error(self.easy.write_function(write_callback), "Failed to set write function:")
+            stage = "Failed to set write function:"
+            _ = self.easy.write_function(write_callback)
 
             # Set method specific curl options
+            stage = "Failed to set request method and body:"
             comptime if method == RequestMethod.POST:
-                if data.isa[Span[Byte, origin]]():
-                    _handle_post(self.easy, data[Span[Byte, origin]])
-                else:
-                    _handle_post(self.easy, data[Pointer[FileHandle, origin]])
+                match data:
+                    case .bytes(bytes):
+                        _handle_post(self.easy, bytes)
+                    case .file(file):
+                        _handle_post(self.easy, file)
             elif method == RequestMethod.PUT:
-                if data.isa[Span[Byte, origin]]():
-                    _handle_put(self.easy, data[Span[Byte, origin]])
-                else:
-                    _handle_put(self.easy, data[Pointer[FileHandle, origin]])
+                match data:
+                    case .bytes(bytes):
+                        _handle_put(self.easy, bytes)
+                    case .file(file):
+                        _handle_put(self.easy, file)
             elif method == RequestMethod.DELETE:
                 _handle_delete(self.easy)
             elif method == RequestMethod.PATCH:
-                if data.isa[Span[Byte, origin]]():
-                    _handle_patch(self.easy, data[Span[Byte, origin]])
-                else:
-                    _handle_patch(self.easy, data[Pointer[FileHandle, origin]])
+                match data:
+                    case .bytes(bytes):
+                        _handle_patch(self.easy, bytes)
+                    case .file(file):
+                        _handle_patch(self.easy, file)
             elif method == RequestMethod.HEAD:
                 _handle_head(self.easy)
             elif method == RequestMethod.OPTIONS:
                 _handle_options(self.easy)
+            elif method == RequestMethod.QUERY:
+                match data:
+                    case .bytes(bytes):
+                        _handle_query(self.easy, bytes)
+                    case .file(file):
+                        _handle_query(self.easy, file)
 
             # Resolve whether to follow redirects: a per-request override takes
             # precedence over the session default.
             var follow_redirects = allow_redirects.value() if allow_redirects else self.allow_redirects
-            self.raise_if_error(self.easy.follow_location(enable=follow_redirects), "Failed to set follow location:")
+            stage = "Failed to set follow location:"
+            _ = self.easy.follow_location(enable=follow_redirects)
+            comptime if method == RequestMethod.QUERY:
+                if follow_redirects:
+                    _follow_query_redirects(self.easy)
             if self.path_as_is:
-                self.raise_if_error(self.easy.path_as_is(), "Failed to set path as is:")
+                stage = "Failed to set path as is:"
+                _ = self.easy.path_as_is()
 
             # Apply the session's timeout configuration. libcurl expects milliseconds.
-            if self.timeout.connect:
-                self.raise_if_error(
-                    self.easy.connect_timeout(Int(self.timeout.connect.value() * 1000)),
-                    "Failed to set connect timeout:",
-                )
-            if self.timeout.total:
-                self.raise_if_error(
-                    self.easy.timeout(Int(self.timeout.total.value() * 1000)),
-                    "Failed to set timeout:",
-                )
+            if case .some(connect_timeout) = self.timeout.connect:
+                stage = "Failed to set connect timeout:"
+                _ = self.easy.connect_timeout(Int(connect_timeout * 1000))
+            if case .some(total_timeout) = self.timeout.total:
+                stage = "Failed to set timeout:"
+                _ = self.easy.timeout(Int(total_timeout * 1000))
 
             # Apply the session's proxy configuration.
-            if self.proxy:
-                ref proxy = self.proxy.value()
-                self.raise_if_error(self.easy.proxy(proxy.url.copy()), "Failed to set proxy:")
-                if proxy.username:
-                    self.raise_if_error(
-                        self.easy.proxy_username(proxy.username.value().copy()),
-                        "Failed to set proxy username:",
-                    )
-                if proxy.password:
-                    self.raise_if_error(
-                        self.easy.proxy_password(proxy.password.value().copy()),
-                        "Failed to set proxy password:",
-                    )
+            if case .some(proxy) = self.proxy:
+                stage = "Failed to set proxy:"
+                _ = self.easy.proxy(proxy.url.copy())
+                if case .some(username) = proxy.username:
+                    stage = "Failed to set proxy username:"
+                    _ = self.easy.proxy_username(username.copy())
+                if case .some(password) = proxy.password:
+                    stage = "Failed to set proxy password:"
+                    _ = self.easy.proxy_password(password.copy())
                 if proxy.no_proxy:
-                    self.raise_if_error(
-                        self.easy.no_proxy(",".join(proxy.no_proxy)),
-                        "Failed to set no_proxy:",
-                    )
+                    stage = "Failed to set no_proxy:"
+                    _ = self.easy.no_proxy(",".join(proxy.no_proxy))
 
             # Apply the session's TLS verification settings. Disabling verification
             # is dangerous and should only be used for testing or trusted networks.
-            if self.tls:
-                ref tls = self.tls.value()
+            if case .some(tls) = self.tls:
                 if not tls.verify:
-                    self.raise_if_error(
-                        self.easy.ssl_verify_peer(verify=False), "Failed to disable TLS peer verification:"
-                    )
-                    self.raise_if_error(
-                        self.easy.ssl_verify_host(verify=False), "Failed to disable TLS host verification:"
-                    )
-                if tls.ca_bundle:
-                    self.raise_if_error(self.easy.cainfo(tls.ca_bundle.value()), "Failed to set TLS CA bundle:")
-                if tls.ca_path:
-                    self.raise_if_error(self.easy.capath(tls.ca_path.value()), "Failed to set TLS CA path:")
+                    stage = "Failed to disable TLS peer verification:"
+                    _ = self.easy.ssl_verify_peer(verify=False)
+                    stage = "Failed to disable TLS host verification:"
+                    _ = self.easy.ssl_verify_host(verify=False)
+                if case .some(ca_bundle) = tls.ca_bundle:
+                    stage = "Failed to set TLS CA bundle:"
+                    _ = self.easy.ca_info(ca_bundle)
+                if case .some(ca_path) = tls.ca_bundle:
+                    stage = "Failed to set TLS CA path:"
+                    _ = self.easy.ca_path(ca_path)
 
             # Apply the authentication scheme. A per-request auth takes precedence
             # over the session-level default. Headers already present on the
             # request take precedence over auth-supplied headers.
-            if auth:
-                auth.value().apply(headers)
+            if case .some(req_auth) = auth:
+                req_auth.apply(headers)
 
+            stage = "Failed to set HTTP headers:"
             var header_list = CurlList(headers._inner)
             try:
                 # If there's any headers set on the session, add them too.
@@ -298,33 +302,38 @@ struct Session(Movable):
                 for header in self.headers.items():
                     if header.key not in headers:
                         header_list.append(String(t"{header.key}: {header.value}"))
+            except e:
+                header_list^.free()
+                raise e^
+            # The easy handle takes ownership of the list, and frees it when it is reset below.
+            _ = self.easy.http_headers(header_list^)
 
-                # Set headers
-                self.raise_if_error(self.easy.http_headers(header_list), "Failed to set HTTP headers:")
+            # Enable the cookie engine
+            stage = "Failed to enable cookie engine:"
+            _ = self.easy.cookie_file(None)
 
-                # Enable the cookie engine
-                self.raise_if_error(self.easy.cookie_file(), "Failed to enable cookie engine:")
+            # Perform the transfer, retrying per the session's retry policy on
+            # transfer errors or retryable status codes.
+            stage = "Failed to read response:"
+            var attempt = 0
+            while True:
+                response_body.clear()  # Discard any partial body from a previous attempt.
+                perform_result = Result.OK
+                try:
+                    self.easy.perform()
+                except e:
+                    perform_result = e.code
+                var status_code = Int(self.easy.response_code()) if perform_result == Result.OK else 0
 
-                # Perform the transfer, retrying per the session's retry policy on
-                # transfer errors or retryable status codes.
-                var attempt = 0
-                while True:
-                    response_body.clear()  # Discard any partial body from a previous attempt.
-                    perform_result = self.easy.perform()
-                    var status_code = Int(self.easy.response_code()) if perform_result == Result.OK else 0
+                if case .some(retry) = self.retry:
+                    var should_retry = perform_result != Result.OK or retry.should_retry(status_code)
+                    if should_retry and attempt < retry.max_retries:
+                        attempt += 1
+                        sleep(retry.backoff_time(attempt))
+                        continue
 
-                    if self.retry:
-                        ref retry = self.retry.value()
-                        var should_retry = perform_result != Result.OK or retry.should_retry(status_code)
-                        if should_retry and attempt < retry.max_retries:
-                            attempt += 1
-                            sleep(retry.backoff_time(attempt))
-                            continue
-
-                    # Retries (if any) are exhausted.
-                    break
-            finally:
-                header_list^.free()  # Free headers after performing the request.
+                # Retries (if any) are exhausted.
+                break
 
             if perform_result == Result.OK:
                 response = Response(
@@ -335,10 +344,15 @@ struct Session(Movable):
                     cookies=CookieJar(self.easy.cookies()),
                     url=self.easy.effective_url(),
                 )
+        except e:
+            raise RequestError(Error(stage, " ", e))
         finally:
             self.easy.reset()  # Reset the easy handle to clear any state for the next request.
             if self.verbose:
-                _ = self.easy.verbose()
+                try:
+                    _ = self.easy.verbose()
+                except:
+                    pass  # Losing the debug log must not fail the request.
 
         # A failed transfer is surfaced as a classified `RequestError` so callers can tell a
         # timeout from a connection failure from a TLS problem.
@@ -657,6 +671,290 @@ struct Session(Movable):
         ```
         """
         return self.send[RequestMethod.POST](
+            url=url,
+            headers=headers^,
+            data=RequestData(Pointer(to=data)),
+            query_parameters=query_parameters,
+            auth=auth,
+            allow_redirects=allow_redirects,
+        )
+
+    def query[
+        A: Auth = NoAuth, //
+    ](
+        mut self,
+        var url: String,
+        var headers: Headers = Headers(),
+        var data: emberjson.Object = {},
+        query_parameters: Dict[String, String] = {},
+        auth: Optional[A] = None,
+        allow_redirects: Optional[Bool] = None,
+    ) raises RequestError -> Response:
+        """Sends a QUERY request to the specified URL.
+
+        QUERY (RFC 10008) is safe and idempotent like GET, but carries its query in the request
+        body. Redirects keep the method and body, except a 303, which is followed with a GET.
+
+        Parameters:
+            A: The concrete `Auth` scheme type, inferred from `auth`.
+
+        Args:
+            url: The URL to which the request is sent.
+            headers: HTTP headers to include in the request.
+            data: The data to include in the body of the QUERY request.
+            query_parameters: Query parameters to include in the request URL.
+            auth: An optional authentication scheme to apply to the request.
+            allow_redirects: Per-request override for following redirects; falls back to the session default when None.
+
+        Returns:
+            The received response.
+
+        Raises:
+            RequestError: If there is a failure in sending or receiving the message.
+
+        #### Examples:
+        ```mojo
+        from floki.session import Session
+
+        def main() raises:
+            var session = Session()
+            var r = session.query("https://httpbingo.org/anything", data={"key": "value"})
+        ```
+        """
+        if "Content-Type" not in headers:
+            headers["Content-Type"] = "application/json"
+
+        var json: String
+        try:
+            json = emberjson.to_json(data)
+        except e:
+            raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
+
+        var json_data = json.as_bytes()
+        return self.send[RequestMethod.QUERY](
+            url=url,
+            headers=headers^,
+            data=RequestData(json_data),
+            query_parameters=query_parameters,
+            auth=auth,
+            allow_redirects=allow_redirects,
+        )
+
+    def query[
+        A: Auth = NoAuth, //
+    ](
+        mut self,
+        var url: String,
+        data: FormData,
+        var headers: Headers = Headers(),
+        query_parameters: Dict[String, String] = {},
+        auth: Optional[A] = None,
+        allow_redirects: Optional[Bool] = None,
+    ) raises RequestError -> Response:
+        """Sends a QUERY request with `application/x-www-form-urlencoded` data to the specified URL.
+
+        Parameters:
+            A: The concrete `Auth` scheme type, inferred from `auth`.
+
+        Args:
+            url: The URL to which the request is sent.
+            data: The form fields to include in the body of the QUERY request.
+            headers: HTTP headers to include in the request.
+            query_parameters: Query parameters to include in the request URL.
+            auth: An optional authentication scheme to apply to the request.
+            allow_redirects: Per-request override for following redirects; falls back to the session default when None.
+
+        Returns:
+            The received response.
+
+        Raises:
+            RequestError: If there is a failure in sending or receiving the message.
+
+        #### Examples:
+        ```mojo
+        from floki.session import Session
+        from floki.forms import FormData
+
+        def main() raises:
+            var session = Session()
+            var r = session.query("https://httpbingo.org/anything", data=FormData({"key": "value"}))
+        ```
+        """
+        if "Content-Type" not in headers:
+            headers["Content-Type"] = "application/x-www-form-urlencoded"
+        var encoded = data.encode()
+        return self.send[RequestMethod.QUERY](
+            url=url,
+            headers=headers^,
+            data=RequestData(encoded.as_bytes()),
+            query_parameters=query_parameters,
+            auth=auth,
+            allow_redirects=allow_redirects,
+        )
+
+    def query[
+        T: Deinitable, A: Auth = NoAuth, //
+    ](
+        mut self,
+        var url: String,
+        data: T,
+        var headers: Headers = Headers(),
+        query_parameters: Dict[String, String] = {},
+        auth: Optional[A] = None,
+        allow_redirects: Optional[Bool] = None,
+    ) raises RequestError -> Response:
+        """Sends a QUERY request to the specified URL.
+
+        Parameters:
+            T: The type of the data to serialize into the request body.
+            A: The concrete `Auth` scheme type, inferred from `auth`.
+
+        Args:
+            url: The URL to which the request is sent.
+            data: The data to include in the body of the QUERY request.
+            headers: HTTP headers to include in the request.
+            query_parameters: Query parameters to include in the request URL.
+            auth: An optional authentication scheme to apply to the request.
+            allow_redirects: Per-request override for following redirects; falls back to the session default when None.
+
+        Returns:
+            The received response.
+
+        Raises:
+            RequestError: If there is a failure in sending or receiving the message.
+
+        #### Examples:
+        ```mojo
+        from floki.session import Session
+
+        @fieldwise_init
+        struct Point(Deinitable):
+            var x: Int
+            var y: Int
+
+        def main() raises:
+            var session = Session()
+            var r = session.query("https://httpbingo.org/anything", data=Point(0, 1))
+        ```
+        """
+        if "Content-Type" not in headers:
+            headers["Content-Type"] = "application/json"
+        var json: String
+        try:
+            json = emberjson.to_json(data)
+        except e:
+            raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
+
+        var json_data = json.as_bytes()
+        return self.send[RequestMethod.QUERY](
+            url=url,
+            headers=headers^,
+            data=RequestData(json_data),
+            query_parameters=query_parameters,
+            auth=auth,
+            allow_redirects=allow_redirects,
+        )
+
+    def query[
+        mut: Bool, origin: Origin[mut=mut], A: Auth = NoAuth, //
+    ](
+        mut self,
+        var url: String,
+        data: Span[Byte, origin],
+        var headers: Headers = Headers(),
+        query_parameters: Dict[String, String] = {},
+        auth: Optional[A] = None,
+        allow_redirects: Optional[Bool] = None,
+    ) raises RequestError -> Response:
+        """Sends a QUERY request to the specified URL.
+
+        Set the `Content-Type` header to the format of `data`: servers use it to interpret the
+        query, and libcurl labels the body `application/x-www-form-urlencoded` without it.
+
+        Parameters:
+            mut: Whether the data span is mutable.
+            origin: The origin of the data span.
+            A: The concrete `Auth` scheme type, inferred from `auth`.
+
+        Args:
+            url: The URL to which the request is sent.
+            data: The data to include in the body of the QUERY request.
+            headers: HTTP headers to include in the request.
+            query_parameters: Query parameters to include in the request URL.
+            auth: An optional authentication scheme to apply to the request.
+            allow_redirects: Per-request override for following redirects; falls back to the session default when None.
+
+        Returns:
+            The received response.
+
+        Raises:
+            RequestError: If there is a failure in sending or receiving the message.
+
+        #### Examples:
+        ```mojo
+        from floki.session import Session
+
+        def main() raises:
+            var session = Session()
+            var r = session.query("https://httpbingo.org/anything", data="SELECT 1".as_bytes(), headers={"Content-Type": "application/sql"})
+        ```
+        """
+        return self.send[RequestMethod.QUERY](
+            url=url,
+            headers=headers^,
+            data=RequestData[ImmOrigin(origin)](data),
+            query_parameters=query_parameters,
+            auth=auth,
+            allow_redirects=allow_redirects,
+        )
+
+    def query[
+        A: Auth = NoAuth, //
+    ](
+        mut self,
+        var url: String,
+        data: FileHandle,
+        var headers: Headers = Headers(),
+        query_parameters: Dict[String, String] = {},
+        auth: Optional[A] = None,
+        allow_redirects: Optional[Bool] = None,
+    ) raises RequestError -> Response:
+        """Sends a QUERY request to the specified URL.
+
+        Set the `Content-Type` header to the format of `data`: servers use it to interpret the
+        query, and libcurl labels the body `application/x-www-form-urlencoded` without it.
+
+        A file cannot be sent twice, so a redirect that repeats the request (301, 302, 307 or
+        308) raises a `RequestError`. Pass the bytes instead if the server may redirect.
+
+        Parameters:
+            A: The concrete `Auth` scheme type, inferred from `auth`.
+
+        Args:
+            url: The URL to which the request is sent.
+            data: The data to include in the body of the QUERY request.
+            headers: HTTP headers to include in the request.
+            query_parameters: Query parameters to include in the request URL.
+            auth: An optional authentication scheme to apply to the request.
+            allow_redirects: Per-request override for following redirects; falls back to the session default when None.
+
+        Returns:
+            The received response.
+
+        Raises:
+            RequestError: If there is a failure in sending or receiving the message.
+
+        #### Examples:
+        ```mojo
+        from floki.session import Session
+
+        def main() raises:
+            var session = Session()
+            with open("data.json", "r") as file:
+                var r = session.query("https://httpbingo.org/anything", data=file, headers={"Content-Type": "application/json"})
+        ```
+        """
+        return self.send[RequestMethod.QUERY](
             url=url,
             headers=headers^,
             data=RequestData(Pointer(to=data)),

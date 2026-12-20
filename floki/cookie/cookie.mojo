@@ -88,7 +88,7 @@ struct Cookie(Copyable, Equatable, Writable):
         self.secure = secure
         self.partitioned = partitioned
 
-    def __init__(out self, header: ImmStringSpan) raises:
+    def __init__(out self, header: StringSpan) raises:
         """Constructs a Cookie by parsing a tab-separated libcurl cookie-list string.
 
         Args:
@@ -131,15 +131,8 @@ struct Cookie(Copyable, Equatable, Writable):
             The complete header value string including all cookie attributes.
         """
         var header_value = String(self.name, Self.EQUAL, self.value)
-        if self.expires.is_datetime():
-            try:
-                var v = self.expires.http_date_timestamp()
-                if v:
-                    header_value.write(Self.SEPERATOR, Self.EXPIRES, Self.EQUAL, v.value())
-            except:
-                # TODO: This should be a hardfail however Writeable trait write_to method does not raise
-                # the call flow needs to be refactored
-                pass
+        if case .some(expires) = self.expires.http_date_timestamp():
+            header_value.write(Self.SEPERATOR, Self.EXPIRES, Self.EQUAL, expires)
 
         # if self.max_age:
         #     header_value.write(
@@ -171,6 +164,6 @@ struct Cookie(Copyable, Equatable, Writable):
         Returns:
             True if the cookie has a datetime expiration that is at or before `now`, False otherwise.
         """
-        if self.expires.is_datetime():
-            return self.expires.datetime.value() <= now
+        if case .datetime(time) = self.expires:
+            return time <= now
         return False

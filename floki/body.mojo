@@ -40,7 +40,7 @@ struct Body(Copyable, Equatable, Sized, Writable):
         """
         return len(self.body)
 
-    def as_bytes(self) -> Span[Byte, origin_of(self.body)]:
+    def as_bytes(self) -> Span[Byte, origin_of(self.body)._get_owned_interior["element"]]:
         """Returns a view of the body content as a span of bytes.
 
         Returns:
@@ -48,7 +48,7 @@ struct Body(Copyable, Equatable, Sized, Writable):
         """
         return Span(self.body)
 
-    def as_text(self) raises -> StringSpan[origin_of(self.body)]:
+    def as_text(self) raises -> StringSpan[origin_of(self.body)._get_owned_interior["element"]]:
         """Creates and returns a `StringSpan` view of the body content.
 
         Returns:

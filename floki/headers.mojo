@@ -49,7 +49,7 @@ struct Headers(Boolable, Copyable, Defaultable, Sized, Writable):
             self._inner[Self._normalize(pair[0])] = pair[1]
 
     @staticmethod
-    def _normalize(key: ImmStringSpan) -> String:
+    def _normalize(key: StringSpan) -> String:
         """Normalizes a header name to its canonical (lowercased) form.
 
         Args:
@@ -61,7 +61,7 @@ struct Headers(Boolable, Copyable, Defaultable, Sized, Writable):
         return key.lower()
 
     def __getitem__(
-        ref self, key: ImmStringSpan
+        ref self, key: StringSpan
     ) raises -> ref[origin_of(self._inner)._get_owned_interior["value"]] String:
         """Looks up a header value by name, case-insensitively.
 
@@ -76,7 +76,7 @@ struct Headers(Boolable, Copyable, Defaultable, Sized, Writable):
         """
         return self._inner[Self._normalize(key)]
 
-    def __setitem__(mut self, key: ImmStringSpan, var value: String):
+    def __setitem__(mut self, key: StringSpan, var value: String):
         """Sets a header value by name, normalizing the name first.
 
         Args:
@@ -85,7 +85,7 @@ struct Headers(Boolable, Copyable, Defaultable, Sized, Writable):
         """
         self._inner[Self._normalize(key)] = value^
 
-    def __contains__(self, key: ImmStringSpan) -> Bool:
+    def __contains__(self, key: StringSpan) -> Bool:
         """Reports whether a header with the given name is present, case-insensitively.
 
         Args:
@@ -96,7 +96,7 @@ struct Headers(Boolable, Copyable, Defaultable, Sized, Writable):
         """
         return Self._normalize(key) in self._inner
 
-    def get(self, key: ImmStringSpan, var default: String = "") -> String:
+    def get(self, key: StringSpan, var default: String = "") -> String:
         """Looks up a header value by name, returning `default` if it is absent.
 
         Args:

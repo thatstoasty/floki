@@ -219,7 +219,7 @@ struct Response(Boolable, Movable, Writable):
         """
         return self.status.message
 
-    def as_text(self) raises -> StringSpan[origin_of(self.body.body)]:
+    def as_text(self) raises -> StringSpan[origin_of(self.body.body)._get_owned_interior["element"]]:
         """Returns the response body decoded as text.
 
         Convenience for `response.body.as_text()`.
@@ -232,7 +232,7 @@ struct Response(Boolable, Movable, Writable):
         """
         return self.body.as_text()
 
-    def as_bytes(self) -> Span[Byte, origin_of(self.body.body)]:
+    def as_bytes(self) -> Span[Byte, origin_of(self.body.body)._get_owned_interior["element"]]:
         """Returns a view of the raw response body bytes.
 
         Convenience for `response.body.as_bytes()`.

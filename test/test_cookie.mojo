@@ -7,6 +7,12 @@ from harness import run_suite
 from floki.cookie.cookie import Cookie
 
 
+def _datetime(expires: Expiration) raises -> DateTime[TZ_UTC, UTCFastCal]:
+    guard case .datetime(time) = expires else:
+        raise Error("Expected a datetime expiration.")
+    return time
+
+
 def test_libcurl_session_expiration() raises -> None:
     var expires = Expiration.from_libcurl_expires("0")
     assert_true(expires.is_session())
@@ -15,7 +21,7 @@ def test_libcurl_session_expiration() raises -> None:
 def test_libcurl_timestamp_expiration() raises -> None:
     var expires = Expiration.from_libcurl_expires("1893456000")
     assert_true(expires.is_datetime())
-    var expires_datetime = expires.datetime.value()
+    var expires_datetime = _datetime(expires)
     assert_equal(expires_datetime.year, 2030)
     assert_equal(expires_datetime.month, 1)
     assert_equal(expires_datetime.day, 1)
@@ -29,7 +35,7 @@ def test_cookie_parsing_with_expiration() raises -> None:
     assert_equal(cookie.name, "freeform")
     assert_equal(cookie.value, "my_val")
     assert_true(cookie.expires.is_datetime())
-    var expires = cookie.expires.datetime.value()
+    var expires = _datetime(cookie.expires)
     assert_equal(expires.year, 2030)
     assert_equal(expires.month, 1)
     assert_equal(expires.day, 1)
@@ -51,7 +57,7 @@ def test_expiration_from_datetime() raises -> None:
     var exp = Expiration(DateTime[TZ_UTC, UTCFastCal](2040, 6, 15, 12, 0, 0, 0))
     assert_true(exp.is_datetime())
     assert_true(not exp.is_session())
-    var dt = exp.datetime.value()
+    var dt = _datetime(exp)
     assert_equal(dt.year, 2040)
     assert_equal(dt.month, 6)
     assert_equal(dt.day, 15)
@@ -60,7 +66,7 @@ def test_expiration_from_datetime() raises -> None:
 def test_expiration_invalidate() raises -> None:
     var exp = Expiration.invalidate()
     assert_true(exp.is_datetime())
-    var dt = exp.datetime.value()
+    var dt = _datetime(exp)
     assert_equal(dt.year, 1970)
     assert_equal(dt.month, 1)
     assert_equal(dt.day, 1)
@@ -94,6 +100,21 @@ def test_expiration_http_date_timestamp_none_for_session() raises -> None:
     var exp = Expiration()
     var result = exp.http_date_timestamp()
     assert_true(not Bool(result))
+
+
+def test_expiration_http_date_timestamp() raises -> None:
+    var exp = Expiration.from_libcurl_expires("1700000000")
+    assert_equal(exp.http_date_timestamp().value(), "Tue, 14 Nov 2023 22:13:20 GMT")
+
+
+def test_expiration_parses_http_date() raises -> None:
+    var exp = Expiration("Tue, 14 Nov 2023 22:13:20 GMT")
+    assert_true(exp == Expiration.from_libcurl_expires("1700000000"))
+
+
+def test_expiration_writes() raises -> None:
+    assert_equal(String(Expiration()), "session")
+    assert_equal(String(Expiration.invalidate()), "Thu, 01 Jan 1970 00:00:00 GMT")
 
 
 # === Additional Cookie Tests ===
@@ -157,6 +178,11 @@ def test_cookie_build_header_value_basic() raises -> None:
     assert_equal(cookie.build_header_value(), "session_id=abc123")
 
 
+def test_cookie_build_header_value_with_expiration() raises -> None:
+    var cookie = Cookie("a", "b", expires=Expiration.from_libcurl_expires("1700000000"))
+    assert_equal(cookie.build_header_value(), "a=b; Expires=Tue, 14 Nov 2023 22:13:20 GMT")
+
+
 def test_cookie_build_header_value_with_domain() raises -> None:
     var cookie = Cookie("session_id", "abc123", domain="example.com")
     assert_equal(cookie.build_header_value(), "session_id=abc123; Domain=example.com")
@@ -217,7 +243,7 @@ def test_cookie_clear_cookie() raises -> None:
     assert_true(cookie.expires.is_datetime())
     cookie.clear_cookie()
     assert_true(cookie.expires.is_datetime())
-    var dt = cookie.expires.datetime.value()
+    var dt = _datetime(cookie.expires)
     assert_equal(dt.year, 1970)
 
 

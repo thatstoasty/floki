@@ -107,7 +107,7 @@ def _is_char(key: KeyEvent) -> Bool:
         True for a character key.
     """
     match key.code:
-        case .char:
+        case .char(_):
             return True
         case _:
             return False
@@ -147,10 +147,10 @@ struct Model(Program):
         self.help = HelpView(width=76)
         self.bindings = [
             Binding(
-                keys=[KeyEvent(KeyCode.enter)], help=Help("enter", "look up")
+                keys=[KeyEvent(KeyCode.enter())], help=Help("enter", "look up")
             ),
             self.input.keymap.backspace.copy(),
-            Binding(keys=[KeyEvent(KeyCode.esc)], help=Help("esc", "quit")),
+            Binding(keys=[KeyEvent(KeyCode.esc())], help=Help("esc", "quit")),
         ]
         self.done = False
 
@@ -173,11 +173,11 @@ struct Model(Program):
             return None
 
         var key = msg[KeyEvent]
-        if key.code == KeyCode.esc:
+        if key.code == KeyCode.esc():
             self.done = True
             return None
 
-        if key.code == KeyCode.enter:
+        if key.code == KeyCode.enter():
             self._look_up()
             return None
 
@@ -216,11 +216,13 @@ struct Model(Program):
 
             try:
                 var json = from_json[Value](response.as_text())
-                self.user = User(
-                    Int(json["id"].int()),
-                    json["name"].string().copy(),
-                    json["email"].string().copy(),
-                )
+                guard case .int(user_id) = json["id"] else:
+                    raise Error("id is not an integer")
+                guard case .string(ref name) = json["name"] else:
+                    raise Error("name is not a string")
+                guard case .string(ref email) = json["email"] else:
+                    raise Error("email is not a string")
+                self.user = User(Int(user_id), name.copy(), email.copy())
                 self.problem = String()
             except:
                 self.problem = String(

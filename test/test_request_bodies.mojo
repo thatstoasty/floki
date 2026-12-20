@@ -80,7 +80,7 @@ def test_post_empty_body_is_not_chunked() raises -> None:
     # Used to fall back to `Transfer-Encoding: chunked` with `Expect: 100-continue`.
     var empty = List[Byte]()
     var session = Session()
-    var response = session.send[RequestMethod.POST](ECHO, {}, RequestData[ImmOrigin(origin_of(empty))](Span(empty)))
+    var response = session.send[RequestMethod.POST](ECHO, {}, RequestData(ImmSpan(empty)))
     assert_equal(response.status, Status.OK)
     assert_equal(_echoed_header(response, "Content-Length"), "0")
     match response.as_json()["headers"]:
