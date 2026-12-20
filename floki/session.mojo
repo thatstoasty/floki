@@ -637,7 +637,7 @@ struct Session(Movable):
         from floki.session import Session
 
         @fieldwise_init
-        struct Point(Deinitable):
+        struct Point:
             var x: Int
             var y: Int
 

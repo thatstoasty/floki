@@ -3,7 +3,7 @@ from floki.retry import Retry
 from floki.session import Session
 from floki.timeout import Timeout
 from std.testing import TestSuite, assert_equal, assert_false, assert_true
-from harness import run_suite
+from harness import TEST_ENDPOINT, run_suite
 
 import floki
 
@@ -59,20 +59,20 @@ def test_retry_should_retry_matches_forcelist() raises -> None:
 
 def test_session_timeout_request_succeeds() raises -> None:
     var s = Session(timeout=Timeout(connect=5.0, total=30.0))
-    var response = s.get("https://httpbingo.org/get")
+    var response = s.get(String(TEST_ENDPOINT, "/get"))
     assert_equal(response.status, Status.OK)
 
 
 def test_retry_exhausts_on_persistent_5xx() raises -> None:
     # httpbingo always returns 503 here; with retries exhausted the final response is returned.
     var s = Session(retry=Retry(max_retries=2, backoff_factor=0.05, status_forcelist=[503]))
-    var response = s.get("https://httpbingo.org/status/503")
+    var response = s.get(String(TEST_ENDPOINT, "/status/503"))
     assert_equal(response.status.code, 503)
 
 
 def test_free_function_forwards_timeout_and_retry() raises -> None:
     var response = floki.get(
-        "https://httpbingo.org/get",
+        String(TEST_ENDPOINT, "/get"),
         timeout=10,
         retry=Retry(max_retries=1, backoff_factor=0.05, status_forcelist=[500]),
     )

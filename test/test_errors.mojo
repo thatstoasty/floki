@@ -3,7 +3,7 @@ from floki.session import Session
 from floki.timeout import Timeout
 from mojo_curl.easy import Result
 from std.testing import TestSuite, assert_equal, assert_true
-from harness import run_suite
+from harness import TEST_ENDPOINT, run_suite
 
 
 def _kind(e: RequestError) -> String:
@@ -68,7 +68,7 @@ def test_too_many_redirects_is_reported() raises -> None:
     # libcurl gives up after 30 redirects.
     var session = Session()
     try:
-        _ = session.get("https://httpbingo.org/redirect/40")
+        _ = session.get(String(TEST_ENDPOINT, "/redirect/40"))
     except e:
         assert_equal(_kind(e), "too_many_redirects")
         return
@@ -88,7 +88,7 @@ def test_refused_connection_raises_connection_error() raises -> None:
 def test_timeout_raises_timeout_error() raises -> None:
     var session = Session(timeout=Timeout(total=1))
     try:
-        _ = session.get("https://httpbin.org/delay/3")
+        _ = session.get(String(TEST_ENDPOINT, "/delay/3"))
     except e:
         assert_equal(_kind(e), "timeout")
         return

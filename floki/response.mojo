@@ -271,7 +271,7 @@ struct Response(Boolable, Movable, Writable):
         """
         return self.body.as_json()
 
-    def as[T: Movable & Deinitable & Defaultable](self, out result: T) raises:
+    def as[T: Movable & Deinitable](self, out result: T) raises:
         """Deserializes the response body into a value of the given type.
 
         Convenience for `response.body.as[T]()`.

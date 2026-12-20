@@ -203,7 +203,7 @@ environments:
       - conda_source: emberserde[2739f089] @ git+https://github.com/thatstoasty/emberserde?rev=1.3.0#72aa1cdff388c8d5dd533a922066944174d32824
       - conda_source: mojo-curl[3e6a72b3] @ git+https://github.com/thatstoasty/mojo-curl?tag=v0.7.0#670c163ead3e9c32fdfcf256cd2d8d4fbea06bea
       - conda_source: mojo_datetime[e18447a0] @ git+https://github.com/thatstoasty/mojo_datetime?rev=1.3.0#2a75703a839c32270bb93f395696c166016c805e
-  util:
+  lint:
     channels:
     - url: https://conda.anaconda.org/conda-forge/
     - url: https://conda.modular.com/max/
@@ -2590,6 +2590,7 @@ packages:
   - python >=3.11
   - python
   license: Apache-2.0
+  license_family: APACHE
   run_exports: {}
   size: 41187
   timestamp: 1797621909058
@@ -2686,6 +2687,7 @@ packages:
   - typing_extensions >=4.10.0
   - python
   license: BSD-3-Clause
+  license_family: BSD
   run_exports: {}
   size: 71963
   timestamp: 1797710717749

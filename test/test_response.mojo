@@ -113,7 +113,7 @@ def test_body_len() raises -> None:
     assert_equal(len(body), 5)
 
 
-struct TestJSON(Defaultable, Deinitable, Movable):
+struct TestJSON(Defaultable):
     var name: String
 
     def __init__(out self):

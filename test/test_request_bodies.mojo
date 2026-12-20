@@ -2,13 +2,13 @@ from floki.data import RequestData
 from floki.http import RequestMethod, Status
 from floki.session import Session
 from std.testing import TestSuite, assert_equal, assert_false
-from harness import run_suite
+from harness import TEST_ENDPOINT, run_suite
 
 import floki
 
 
 # httpbingo echoes the body as a base64url `data:` URL, and header values as lists.
-comptime ECHO = "https://httpbingo.org/anything"
+comptime ECHO = String(TEST_ENDPOINT, "/anything")
 comptime BINARY_DATA_URL = "data:application/octet-stream;base64,AAH_"
 """The echo of the bytes 0x00 0x01 0xFF."""
 
@@ -23,6 +23,7 @@ def _echoed_data(response: floki.Response) raises -> String:
             return s
         case _:
             raise Error("Expected string.")
+
 
 def _echoed_header(response: floki.Response, name: String) raises -> String:
     match response.as_json()["headers"][name][0]:

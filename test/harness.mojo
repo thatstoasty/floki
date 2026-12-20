@@ -30,13 +30,27 @@ from std.testing import TestSuite
 from std.testing.suite import TestResult, TestSuiteReport
 
 
-comptime TEST_ENDPOINT = get_defined_string["TEST_ENDPOINT", "https://httpbin.org"]()
+comptime TEST_ENDPOINT = get_defined_string["TEST_ENDPOINT", "https://httpbingo.org"]()
 """The base URL of the httpbin service the tests talk to, with no trailing slash.
 
 Set it with `-D TEST_ENDPOINT=<url>` (for the runner: `pixi run tests -D ASSERT=all -D TEST_ENDPOINT=<url>`)
-to point the tests at a local httpbin, such as the go-httpbin service in CI. Defaults to `https://httpbin.org`.
-Tests that exercise TLS itself keep using `https://httpbin.org` whatever this is set to.
+to point the tests at a local httpbin, such as the go-httpbin service in CI. Defaults to `https://httpbingo.org`.
+Tests that exercise TLS itself keep using `https://httpbingo.org` whatever this is set to.
 """
+
+
+def endpoint_host() -> String:
+    """Returns the host of `TEST_ENDPOINT`, without its scheme or port.
+
+    Use it where a test needs the bare host, such as a cookie's domain or a proxy bypass list.
+
+    Returns:
+        The host, for example `localhost` for `http://localhost:8080`.
+    """
+    var parts = String(TEST_ENDPOINT).split("://")
+    return String(String(parts[len(parts) - 1]).split(":")[0])
+
+
 comptime REPORT_FLAG = "--report"
 """The argument that tells `run_suite` where to write the report."""
 comptime REPORT_HEADER = "slight-test-report 1"

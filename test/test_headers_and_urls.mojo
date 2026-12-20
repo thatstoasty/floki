@@ -3,12 +3,12 @@ from floki.cookie.cookie_jar import CookieKey
 from floki.session import Session, _build_url_with_query, _check_header, _milliseconds
 from mojo_curl.easy import Easy
 from std.testing import TestSuite, assert_equal, assert_false, assert_raises, assert_true
-from harness import run_suite
+from harness import TEST_ENDPOINT, endpoint_host, run_suite
 
 import floki
 
 
-comptime ECHO = "https://httpbingo.org/anything"
+comptime ECHO = String(TEST_ENDPOINT, "/anything")
 
 
 def _echoed_header(response: floki.Response, name: String) raises -> String:
@@ -82,14 +82,16 @@ def test_empty_session_header_is_sent() raises -> None:
 
 
 def test_repeated_response_headers_are_joined() raises -> None:
-    var response = floki.get("https://httpbingo.org/response-headers?X-Dup=one&X-Dup=two")
+    var response = floki.get(String(TEST_ENDPOINT, "/response-headers?X-Dup=one&X-Dup=two"))
     assert_equal(response.header("X-Dup"), "one, two")
 
 
 def test_http_only_cookie_is_found_by_domain() raises -> None:
-    var response = floki.get("https://httpbingo.org/response-headers?Set-Cookie=sid%3D1%3B%20Path%3D%2F%3B%20HttpOnly")
+    var response = floki.get(
+        String(TEST_ENDPOINT, "/response-headers?Set-Cookie=sid%3D1%3B%20Path%3D%2F%3B%20HttpOnly")
+    )
     assert_equal(len(response.cookies), 1)
-    assert_true(CookieKey("sid", String("httpbingo.org"), String("/")) in response.cookies)
+    assert_true(CookieKey("sid", endpoint_host(), String("/")) in response.cookies)
 
 
 def main() raises -> None:

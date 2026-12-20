@@ -6,21 +6,16 @@ from std.pathlib import Path
 
 
 @fieldwise_init
-struct User(Defaultable, Movable, Writable):
+struct User(Writable):
     var id: Int
     var name: String
     var email: String
-
-    def __init__(out self):
-        self.id = 0
-        self.name = ""
-        self.email = ""
 
 
 # There's issues with threading and use of sqlite, passing a pointer to the connection
 # Leads to a sqlite misuse error. So we just open a new connection for each request. This is not ideal, but it works for this example.
 @fieldwise_init
-struct GetUserHandler(Copyable, Handler, Movable):
+struct GetUserHandler(Copyable, Handler):
     var db_path: Path
 
     def serve(self, req: Request) raises -> Response:

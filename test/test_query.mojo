@@ -2,14 +2,14 @@ from floki.forms import FormData
 from floki.http import RequestMethod, Status
 from floki.session import Session
 from std.testing import TestSuite, assert_equal, assert_false, assert_true
-from harness import run_suite
+from harness import TEST_ENDPOINT, run_suite
 
 import floki
 
 
 # httpbingo accepts QUERY on these endpoints, and echoes the method and body it received.
-comptime ECHO = "https://httpbingo.org/anything"
-comptime REDIRECT = "https://httpbingo.org/redirect-to?url=/anything&status_code="
+comptime ECHO = String(TEST_ENDPOINT, "/anything")
+comptime REDIRECT = String(TEST_ENDPOINT, "/redirect-to?url=/anything&status_code=")
 
 
 @fieldwise_init

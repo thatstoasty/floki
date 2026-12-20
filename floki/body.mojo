@@ -59,7 +59,7 @@ struct Body(Copyable, Equatable, Sized, Writable):
         """
         return StringSpan(from_utf8=Span(self.body))
 
-    def as[T: Movable & Deinitable & Defaultable](self, out result: T) raises:
+    def as[T: Deinitable & Movable](self, out result: T) raises:
         """Deserializes the body into a value of the given type.
 
         Use this when you have a struct (or other deserializable type) to parse

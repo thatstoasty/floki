@@ -171,7 +171,7 @@ For typed JSON, deserialize straight into a struct with `r.as[T]()`:
 import floki
 
 @fieldwise_init
-struct Todo(Defaultable, Deinitable, Movable):
+struct Todo(Defaultable):
     var id: Int
     var title: String
 

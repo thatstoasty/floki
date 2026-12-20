@@ -10,11 +10,12 @@ homepage = "https://github.com/thatstoasty/floki"
 repository = "https://github.com/thatstoasty/floki"
 preview = ["pixi-build"]
 
-[feature.util.tasks]
+[tasks]
 # `find -exec ... \;` reports success regardless of what the commands do, which hid
 # crashing tests from CI. Run every file, then fail if any of them did.
 tests = "mkdir -p build && mojo build -I test scripts/run_tests.mojo -o build/run_tests && ./build/run_tests"
 examples = "sh -c 'status=0; for f in $(find examples -name \"*.mojo\"); do echo \"== $f\"; mojo -D ASSERT=all -I . \"$f\" || status=1; done; exit $status'"
+test_readme_examples = "sh -c 'mkdir -p build && mojo build scripts/test_readme_examples.mojo -o build/test_readme_examples && ./build/test_readme_examples'"
 
 # Linting and Formatting
 [feature.lint.tasks]
