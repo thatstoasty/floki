@@ -365,5 +365,25 @@ def test_response_header_case_insensitive() raises -> None:
     assert_equal(response.header("X-Missing", "fallback"), String("fallback"))
 
 
+def test_raise_for_status_cuts_body_between_characters() raises -> None:
+    # One ASCII byte, then two-byte characters: byte 512 falls inside one of them.
+    var text = String("a")
+    for _ in range(400):
+        text += "é"
+    var response = Response(
+        body=List[Byte](text.as_bytes()),
+        cookies=CookieJar(),
+        status=Status.INTERNAL_ERROR,
+        protocol=Protocol.HTTPS,
+    )
+    try:
+        response.raise_for_status()
+    except e:
+        assert_equal(e.body.byte_length(), 511)
+        assert_true(text.startswith(e.body))
+        return
+    raise Error("Expected an HTTPError.")
+
+
 def main() raises -> None:
     run_suite(TestSuite.discover_tests[__functions_in_module()]())

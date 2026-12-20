@@ -136,6 +136,11 @@ def test_cookie_jar_replace_existing_cookie() raises -> None:
     assert_equal(jar[CookieKey("session_id")].value, "new_value")
 
 
+def test_cookie_jar_writes_one_cookie_per_line() raises -> None:
+    var jar = CookieJar(Cookie("a", "1"), Cookie("b", "2"))
+    assert_equal(String(jar), "set-cookie: a=1\r\nset-cookie: b=2\r\n")
+
+
 def test_cookie_jar_write_to_contains_header() raises -> None:
     var jar = CookieJar()
     jar.set_cookie(Cookie("session_id", "abc123"))

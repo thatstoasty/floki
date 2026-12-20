@@ -198,13 +198,13 @@ struct CookieJar(Boolable, Copyable, Defaultable, Sized, Writable):
             self.set_cookie(cookie^)
 
     def write_to(self, mut writer: Some[Writer]):
-        """Writes all cookies as `Set-Cookie` headers to a writer.
+        """Writes all cookies as `Set-Cookie` headers to a writer, one per line separated by CRLF.
 
         Args:
             writer: The writer to which the cookie headers will be written.
         """
         for cookie in self._inner.values():
-            writer.write("set-cookie", ": ", cookie.build_header_value())
+            writer.write("set-cookie", ": ", cookie.build_header_value(), "\r\n")
 
     def clear_expired_cookies(mut self) raises:
         """Removes all cookies in the jar that have expired.

@@ -93,14 +93,16 @@ struct Cookie(Copyable, Equatable, Writable):
 
         Args:
             header: A tab-separated libcurl cookie-list string containing cookie fields
-                    (domain, partitioned, path, secure, expires, name, value).
+                    (domain, include subdomains, path, secure, expires, name, value).
 
         Raises:
             Error: If the cookie-list string cannot be parsed.
         """
         var parts = header.split("\t")
-        self.domain = String(parts[0])
-        self.partitioned = parts[1] == "TRUE"
+        # libcurl marks HttpOnly cookies with a prefix on the domain.
+        self.domain = String(parts[0].removeprefix("#HttpOnly_"))
+        # The list has no field for this. The second one says whether subdomains get the cookie.
+        self.partitioned = False
         self.path = String(parts[2])
         self.secure = parts[3] == "TRUE"
         # libcurl cookie-list expiration is a Unix timestamp in seconds, or 0 for session cookies.

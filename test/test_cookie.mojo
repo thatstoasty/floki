@@ -156,10 +156,17 @@ def test_cookie_parsing_secure_flag() raises -> None:
     assert_true(not cookie.partitioned)
 
 
-def test_cookie_parsing_partitioned_flag() raises -> None:
-    var cookie = Cookie("httpbin.org\tTRUE\t/\tFALSE\t0\tpart_tok\tval")
-    assert_true(cookie.partitioned)
+def test_cookie_parsing_subdomain_flag_is_not_partitioned() raises -> None:
+    var cookie = Cookie(".httpbin.org\tTRUE\t/\tFALSE\t0\tsub_tok\tval")
+    assert_true(not cookie.partitioned)
     assert_true(not cookie.secure)
+    assert_equal(cookie.domain.value(), ".httpbin.org")
+
+
+def test_cookie_parsing_http_only() raises -> None:
+    var cookie = Cookie("#HttpOnly_httpbin.org\tFALSE\t/\tFALSE\t0\tsid\tval")
+    assert_equal(cookie.domain.value(), "httpbin.org")
+    assert_equal(cookie.name, "sid")
 
 
 def test_cookie_parsing_domain_and_path() raises -> None:

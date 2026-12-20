@@ -49,7 +49,7 @@ struct Response(Boolable, Movable, Writable):
     """Represents an HTTP response received from the server."""
 
     var headers: Headers
-    """The HTTP headers included in the response."""
+    """The HTTP headers included in the response. Values of a repeated header are joined with a comma, except `Set-Cookie`, for which only the last is kept: use `cookies` instead."""
     var cookies: CookieJar
     """The cookies included in the response."""
     var body: Body
@@ -188,7 +188,11 @@ struct Response(Boolable, Movable, Writable):
                 snippet = ""  # body not valid UTF-8; leave empty
             # cap the snippet length to keep errors readable
             if snippet.byte_length() > 512:
-                var new_snippet = String(snippet[byte=0:512])
+                # Cut before the character the limit falls in, rather than through it.
+                var end = 512
+                while snippet.as_bytes()[end] & 0xC0 == 0x80:
+                    end -= 1
+                var new_snippet = String(snippet[byte=0:end])
                 snippet = new_snippet^
             raise HTTPError(status=self.status, url=self.url, body=snippet^)
 
