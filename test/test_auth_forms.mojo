@@ -4,6 +4,7 @@ from floki.headers import Headers
 from floki.http import Status
 from floki.session import Session
 from std.testing import TestSuite, assert_equal, assert_true
+from harness import TEST_ENDPOINT, run_suite
 
 import floki
 
@@ -20,20 +21,20 @@ struct ApiKeyAuth(Auth):
 
 def test_basic_auth_succeeds() raises -> None:
     var response = floki.get(
-        "https://httpbingo.org/basic-auth/user/password",
+        String(TEST_ENDPOINT, "/basic-auth/user/password"),
         auth=BasicAuth("user", "password"),
     )
     assert_equal(response.status, Status.OK)
 
 
 def test_basic_auth_missing_fails() raises -> None:
-    var response = floki.get("https://httpbingo.org/basic-auth/user/password")
+    var response = floki.get(String(TEST_ENDPOINT, "/basic-auth/user/password"))
     assert_equal(response.status, Status.UNAUTHORIZED)
 
 
 def test_bearer_auth_succeeds() raises -> None:
     var response = floki.get(
-        "https://httpbingo.org/bearer",
+        String(TEST_ENDPOINT, "/bearer"),
         auth=BearerAuth("some-token"),
     )
     assert_equal(response.status, Status.OK)
@@ -42,7 +43,7 @@ def test_bearer_auth_succeeds() raises -> None:
 def test_session_get_with_auth() raises -> None:
     var session = Session()
     var response = session.get(
-        "https://httpbingo.org/basic-auth/user/password",
+        String(TEST_ENDPOINT, "/basic-auth/user/password"),
         auth=BasicAuth("user", "password"),
     )
     assert_equal(response.status, Status.OK)
@@ -51,7 +52,7 @@ def test_session_get_with_auth() raises -> None:
 def test_request_headers_override_auth() raises -> None:
     # A request-specific Authorization header should win over the auth argument.
     var response = floki.get(
-        "https://httpbingo.org/basic-auth/user/password",
+        String(TEST_ENDPOINT, "/basic-auth/user/password"),
         headers={"Authorization": BasicAuth("user", "password").header_value()},
         auth=BasicAuth("wrong", "wrong"),
     )
@@ -60,7 +61,7 @@ def test_request_headers_override_auth() raises -> None:
 
 def test_custom_auth_scheme() raises -> None:
     # A user-defined Auth scheme can set arbitrary headers via apply().
-    var response = floki.get("https://httpbingo.org/headers", auth=ApiKeyAuth("secret123"))
+    var response = floki.get(String(TEST_ENDPOINT, "/headers"), auth=ApiKeyAuth("secret123"))
     assert_equal(response.status, Status.OK)
     var body = response.body.as_text()
     assert_true("secret123" in body, "expected custom X-Api-Key header to be echoed back")
@@ -68,7 +69,7 @@ def test_custom_auth_scheme() raises -> None:
 
 def test_form_data_post() raises -> None:
     var response = floki.post(
-        "https://httpbingo.org/post",
+        String(TEST_ENDPOINT, "/post"),
         data=FormData({"key1": "value1", "key2": "value 2"}),
     )
     assert_equal(response.status, Status.OK)
@@ -79,7 +80,7 @@ def test_form_data_post() raises -> None:
 
 def test_form_data_content_type() raises -> None:
     var response = floki.post(
-        "https://httpbingo.org/post",
+        String(TEST_ENDPOINT, "/post"),
         data=FormData({"key": "value"}),
     )
     assert_equal(response.status, Status.OK)
@@ -88,4 +89,4 @@ def test_form_data_content_type() raises -> None:
 
 
 def main() raises -> None:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

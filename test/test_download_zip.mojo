@@ -1,6 +1,7 @@
 from floki.auth import BasicAuth
 from floki.http import Status
 from std.testing import TestSuite, assert_equal, assert_true
+from harness import TEST_ENDPOINT, run_suite
 
 import floki
 
@@ -27,14 +28,14 @@ def test_download_zip() raises -> None:
 
 def test_authorization_header() raises -> None:
     var response = floki.get(
-        "https://httpbingo.org/basic-auth/user/password",
+        String(TEST_ENDPOINT, "/basic-auth/user/password"),
         auth=BasicAuth("user", "password"),
     )
     assert_equal(response.status, Status.OK)
 
-    var response_unauth = floki.get("https://httpbingo.org/basic-auth/user/password")
+    var response_unauth = floki.get(String(TEST_ENDPOINT, "/basic-auth/user/password"))
     assert_equal(response_unauth.status, Status.UNAUTHORIZED)
 
 
 def main() raises -> None:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

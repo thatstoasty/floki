@@ -3,6 +3,7 @@ from floki.cookie.cookie_jar import CookieJar
 from floki.http import Protocol, Status
 from floki.response import Response
 from std.testing import TestSuite, assert_equal, assert_true
+from harness import run_suite
 
 
 # === Status ===
@@ -112,7 +113,7 @@ def test_body_len() raises -> None:
     assert_equal(len(body), 5)
 
 
-struct TestJSON(Defaultable, Deinitable, Movable):
+struct TestJSON(Defaultable):
     var name: String
 
     def __init__(out self):
@@ -345,7 +346,11 @@ def test_response_json_dynamic() raises -> None:
     var response = _response(List[Byte](String('{"name": "floki", "n": 7}').as_bytes()), Status.OK)
     var j = response.as_json()
     assert_true("name" in j)
-    assert_equal(String(j["name"].string()), "floki")
+    match j["name"]:
+        case .string(s):
+            assert_equal(s, "floki")
+        case _:
+            raise Error("Expected string.")
 
 
 def test_response_as_json_typed() raises -> None:
@@ -360,5 +365,25 @@ def test_response_header_case_insensitive() raises -> None:
     assert_equal(response.header("X-Missing", "fallback"), String("fallback"))
 
 
+def test_raise_for_status_cuts_body_between_characters() raises -> None:
+    # One ASCII byte, then two-byte characters: byte 512 falls inside one of them.
+    var text = String("a")
+    for _ in range(400):
+        text += "é"
+    var response = Response(
+        body=List[Byte](text.as_bytes()),
+        cookies=CookieJar(),
+        status=Status.INTERNAL_ERROR,
+        protocol=Protocol.HTTPS,
+    )
+    try:
+        response.raise_for_status()
+    except e:
+        assert_equal(e.body.byte_length(), 511)
+        assert_true(text.startswith(e.body))
+        return
+    raise Error("Expected an HTTPError.")
+
+
 def main() raises -> None:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

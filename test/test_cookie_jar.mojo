@@ -2,6 +2,7 @@ from floki.cookie.cookie_jar import CookieJar, CookieKey
 from floki.cookie.expiration import Expiration
 from mojo_datetime import DateTime
 from std.testing import TestSuite, assert_equal, assert_false, assert_true
+from harness import run_suite
 
 from floki.cookie.cookie import Cookie
 
@@ -135,6 +136,11 @@ def test_cookie_jar_replace_existing_cookie() raises -> None:
     assert_equal(jar[CookieKey("session_id")].value, "new_value")
 
 
+def test_cookie_jar_writes_one_cookie_per_line() raises -> None:
+    var jar = CookieJar(Cookie("a", "1"), Cookie("b", "2"))
+    assert_equal(String(jar), "set-cookie: a=1\r\nset-cookie: b=2\r\n")
+
+
 def test_cookie_jar_write_to_contains_header() raises -> None:
     var jar = CookieJar()
     jar.set_cookie(Cookie("session_id", "abc123"))
@@ -178,4 +184,4 @@ def test_cookie_jar_add_headers_to_jar_multiple() raises -> None:
 
 
 def main() raises -> None:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

@@ -1,18 +1,15 @@
 """Core HTTP types: protocol version, request methods, and status codes."""
 
 
-@fieldwise_init
-struct Protocol(Equatable, ImplicitlyCopyable, Writable):
+enum Protocol(Equatable, ImplicitlyCopyable, Writable):
     """Represents the protocol used in an HTTP request or response."""
 
-    var value: UInt8
-    """Internal enum value."""
-    comptime HTTP = Self(0)
+    case HTTP
     """Represents the HTTP protocol. This is the default protocol used for web communication."""
-    comptime HTTPS = Self(1)
+    case HTTPS
     """Represents the HTTPS protocol, which is the secure version of HTTP. It uses encryption to protect data transmitted between the client and server."""
 
-    def __init__(out self, s: ImmStringSpan) raises:
+    def __init__(out self, s: StringSpan) raises:
         """Constructs a Protocol from its string representation.
 
         Args:
@@ -22,9 +19,9 @@ struct Protocol(Equatable, ImplicitlyCopyable, Writable):
             Error: If the string does not match a known protocol.
         """
         if s == "http":
-            return Self.HTTP
+            self = .HTTP
         elif s == "https":
-            return Self.HTTPS
+            self = .HTTPS
         else:
             raise Error(t"Invalid protocol: {s}")
 
@@ -34,10 +31,11 @@ struct Protocol(Equatable, ImplicitlyCopyable, Writable):
         Args:
             writer: The writer to which the protocol name will be written.
         """
-        if self == Self.HTTP:
-            writer.write("http")
-        else:
-            writer.write("https")
+        match self:
+            case .HTTP:
+                writer.write("http")
+            case .HTTPS:
+                writer.write("https")
 
 
 @fieldwise_init
@@ -351,29 +349,27 @@ struct Status(Equatable, TrivialRegisterPassable, Writable):
         writer.write(self.code, " ", self.message)
 
 
-@fieldwise_init
-struct RequestMethod(Equatable, ImplicitlyCopyable, Writable):
+enum RequestMethod(Equatable, ImplicitlyCopyable, Writable):
     """Represents the HTTP method used in an HTTP request, such as GET, POST, PUT, DELETE, etc."""
 
-    var value: UInt8
-    """Internal enum value."""
-
-    comptime GET = Self(0)
+    case GET
     """The GET method is used to retrieve data from a server. It is a read-only operation and should not have any side effects on the server's state."""
-    comptime POST = Self(1)
+    case POST
     """The POST method is used to submit data to a server, often resulting in a change in the server's state or side effects. It is commonly used for creating new resources or submitting form data."""
-    comptime PUT = Self(2)
+    case PUT
     """The PUT method is used to update an existing resource on the server or create a new resource if it does not exist. It is idempotent, meaning that multiple identical requests should have the same effect as a single request."""
-    comptime DELETE = Self(3)
+    case DELETE
     """The DELETE method is used to delete a resource on the server. It is also idempotent, meaning that multiple identical requests should have the same effect as a single request."""
-    comptime HEAD = Self(4)
+    case HEAD
     """The HEAD method is similar to GET, but it only retrieves the headers of a resource without the body. It is often used to check if a resource exists or to retrieve metadata about a resource without downloading the entire content."""
-    comptime PATCH = Self(5)
+    case PATCH
     """The PATCH method is used to apply partial modifications to a resource on the server. It is not idempotent, meaning that multiple identical requests may have different effects."""
-    comptime OPTIONS = Self(6)
+    case OPTIONS
     """The OPTIONS method is used to describe the communication options for the target resource. It allows clients to discover which HTTP methods are supported by the server for a specific resource."""
+    case QUERY
+    """The QUERY method (RFC 10008) asks the server to process the request body and return the result. Like GET it is safe and idempotent, but the query travels in the body instead of the URL."""
 
-    def __init__(out self, s: ImmStringSpan) raises:
+    def __init__(out self, s: StringSpan) raises:
         """Constructs a RequestMethod from its string representation.
 
         Args:
@@ -383,18 +379,44 @@ struct RequestMethod(Equatable, ImplicitlyCopyable, Writable):
             Error: If the string does not match a known HTTP method.
         """
         if s == "GET":
-            self = RequestMethod.GET
+            self = .GET
         elif s == "POST":
-            self = RequestMethod.POST
+            self = .POST
         elif s == "PUT":
-            self = RequestMethod.PUT
+            self = .PUT
         elif s == "DELETE":
-            self = RequestMethod.DELETE
+            self = .DELETE
         elif s == "HEAD":
-            self = RequestMethod.HEAD
+            self = .HEAD
         elif s == "PATCH":
-            self = RequestMethod.PATCH
+            self = .PATCH
         elif s == "OPTIONS":
-            self = RequestMethod.OPTIONS
+            self = .OPTIONS
+        elif s == "QUERY":
+            self = .QUERY
         else:
             raise Error("Invalid HTTP method: ", s)
+
+    def write_to(self, mut writer: Some[Writer]):
+        """Writes the method name, as sent in the request, to a writer.
+
+        Args:
+            writer: The writer to which the method name will be written.
+        """
+        match self:
+            case .GET:
+                writer.write("GET")
+            case .POST:
+                writer.write("POST")
+            case .PUT:
+                writer.write("PUT")
+            case .DELETE:
+                writer.write("DELETE")
+            case .HEAD:
+                writer.write("HEAD")
+            case .PATCH:
+                writer.write("PATCH")
+            case .OPTIONS:
+                writer.write("OPTIONS")
+            case .QUERY:
+                writer.write("QUERY")

@@ -40,7 +40,7 @@ struct Body(Copyable, Equatable, Sized, Writable):
         """
         return len(self.body)
 
-    def as_bytes(self) -> Span[Byte, origin_of(self.body)]:
+    def as_bytes(self) -> Span[Byte, origin_of(self.body)._get_owned_interior["element"]]:
         """Returns a view of the body content as a span of bytes.
 
         Returns:
@@ -48,7 +48,7 @@ struct Body(Copyable, Equatable, Sized, Writable):
         """
         return Span(self.body)
 
-    def as_text(self) raises -> StringSpan[origin_of(self.body)]:
+    def as_text(self) raises -> StringSpan[origin_of(self.body)._get_owned_interior["element"]]:
         """Creates and returns a `StringSpan` view of the body content.
 
         Returns:
@@ -59,7 +59,7 @@ struct Body(Copyable, Equatable, Sized, Writable):
         """
         return StringSpan(from_utf8=Span(self.body))
 
-    def as[T: Movable & Deinitable & Defaultable](self, out result: T) raises:
+    def as[T: Deinitable & Movable](self, out result: T) raises:
         """Deserializes the body into a value of the given type.
 
         Use this when you have a struct (or other deserializable type) to parse

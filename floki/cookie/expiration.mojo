@@ -3,25 +3,23 @@ from mojo_datetime import TZ_UTC, DateTime, SITimeUnit, TimeDelta, TimeZone
 from mojo_datetime.calendar import UTCFastCal
 
 
-comptime HTTP_DATE_FORMAT = "ddd, DD MMM YYYY HH:mm:ss ZZZ"
+comptime HTTP_DATE_FORMAT = "%a, %d %b %Y %H:%M:%S GMT"
 """The date format used for the `Expires` attribute of cookies, following the HTTP-date format specified in RFC 7231."""
 
 
-@fieldwise_init
-struct Expiration(Copyable, Defaultable, Equatable, Writable):
+union Expiration(Copyable, Defaultable, Equatable, Writable):
     """Represents the expiration setting for a cookie, which can be either session-scoped (no explicit expiry) or a specific datetime.
     Provides methods for constructing, comparing, and formatting expiration values.
     """
 
-    var variant: UInt8
-    """An internal variant discriminator to determine if this is a session expiration (variant 0) or a datetime expiration (variant 1)."""
-    var datetime: Optional[DateTime[TZ_UTC, UTCFastCal]]
-    """The specific expiration datetime if variant is 1, or None if this is a session expiration (variant 0)."""
+    case session()
+    """The cookie has no explicit expiry and lasts for the session."""
+    case datetime(DateTime[TZ_UTC, UTCFastCal])
+    """The cookie expires at a specific datetime."""
 
     def __init__(out self):
         """Constructs a session-scoped Expiration (no explicit expiry)."""
-        self.variant = 0
-        self.datetime = None
+        self = .session()
 
     def __init__(out self, time: DateTime[TZ_UTC, UTCFastCal]):
         """Constructs an Expiration with a specific datetime.
@@ -29,8 +27,7 @@ struct Expiration(Copyable, Defaultable, Equatable, Writable):
         Args:
             time: The expiration datetime.
         """
-        self.variant = 1
-        self.datetime = time
+        self = .datetime(time)
 
     def __init__(out self, text: StringSpan) raises:
         """Constructs an Expiration by parsing an HTTP date string.
@@ -42,10 +39,9 @@ struct Expiration(Copyable, Defaultable, Equatable, Writable):
             Error: If the string cannot be parsed as a valid date.
         """
         if text == "0":
-            self.variant = 0
-            self.datetime = None
+            self = .session()
         else:
-            self = Self(time=DateTime[TZ_UTC, UTCFastCal].parse[fmt_str=HTTP_DATE_FORMAT](text))
+            self = .datetime(DateTime[TZ_UTC, UTCFastCal].parse[fmt_str=HTTP_DATE_FORMAT](text))
 
     @staticmethod
     def from_libcurl_expires(text: StringSpan) raises -> Self:
@@ -73,7 +69,7 @@ struct Expiration(Copyable, Defaultable, Equatable, Writable):
         Returns:
             An Expiration representing January 1, 1970.
         """
-        return Self(variant=1, datetime=DateTime[TZ_UTC, UTCFastCal](1970, 1, 1, 0, 0, 0, 0))
+        return .datetime(DateTime[TZ_UTC, UTCFastCal](1970, 1, 1, 0, 0, 0, 0))
 
     def is_session(self) -> Bool:
         """Checks if this is a session-scoped expiration (no explicit expiry).
@@ -81,7 +77,9 @@ struct Expiration(Copyable, Defaultable, Equatable, Writable):
         Returns:
             True if the expiration is session-scoped.
         """
-        return self.variant == 0
+        if case .session() = self:
+            return True
+        return False
 
     def is_datetime(self) -> Bool:
         """Checks if this expiration has an explicit datetime.
@@ -89,24 +87,21 @@ struct Expiration(Copyable, Defaultable, Equatable, Writable):
         Returns:
             True if the expiration is set to a specific datetime.
         """
-        return self.variant == 1
+        return not self.is_session()
 
-    def http_date_timestamp(self) raises -> Optional[String]:
+    def http_date_timestamp(self) -> Optional[String]:
         """Formats the expiration datetime as an HTTP date string.
 
         Returns:
             The formatted date string, or None if no datetime is set.
-
-        Raises:
-            Error: If the datetime is not valid.
         """
-        if not self.datetime:
-            return None
-
-        # TODO fix this it breaks time and space (replacing timezone might add or remove something sometimes)
-        var dt = self.datetime.value()
-        var result = String()
-        return dt.write_to[HTTP_DATE_FORMAT](result)
+        match self:
+            case .session():
+                return None
+            case .datetime(time):
+                var result = String()
+                time.write_to[HTTP_DATE_FORMAT](result)
+                return result^
 
     def __eq__(self, other: Self) -> Bool:
         """Compares two Expiration instances for equality.
@@ -117,13 +112,22 @@ struct Expiration(Copyable, Defaultable, Equatable, Writable):
         Returns:
             True if both instances represent the same expiration.
         """
-        if self.variant != other.variant:
-            return False
-        if self.variant == 1:
-            if Bool(self.datetime) != Bool(other.datetime):
+        match self:
+            case .session():
+                return other.is_session()
+            case .datetime(time):
+                if case .datetime(other_time) = other:
+                    return time == other_time
                 return False
-            elif not Bool(self.datetime) and not Bool(other.datetime):
-                return True
-            return self.datetime.value() == other.datetime.value()
 
-        return True
+    def write_to(self, mut writer: Some[Writer]):
+        """Writes the expiration to a writer: "session", or the datetime as an HTTP date.
+
+        Args:
+            writer: The writer to which the expiration will be written.
+        """
+        match self:
+            case .session():
+                writer.write("session")
+            case .datetime(time):
+                time.write_to[HTTP_DATE_FORMAT](writer)

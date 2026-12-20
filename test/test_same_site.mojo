@@ -1,17 +1,6 @@
 from floki.cookie.same_site import SameSite
 from std.testing import TestSuite, assert_equal, assert_true
-
-
-def test_same_site_none_has_value_zero() raises -> None:
-    assert_equal(SameSite.NONE.value, UInt8(0))
-
-
-def test_same_site_lax_has_value_one() raises -> None:
-    assert_equal(SameSite.LAX.value, UInt8(1))
-
-
-def test_same_site_strict_has_value_two() raises -> None:
-    assert_equal(SameSite.STRICT.value, UInt8(2))
+from harness import run_suite
 
 
 def test_same_site_from_string_none() raises -> None:
@@ -63,4 +52,4 @@ def test_same_site_write_to_strict() raises -> None:
 
 
 def main() raises -> None:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())

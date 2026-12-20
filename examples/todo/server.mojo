@@ -1,4 +1,4 @@
-from emberjson import serialize
+from emberjson import to_json
 from flare.http import Extracted, Handler, HttpServer, PathInt, Request, Response, Router, ok
 from flare.prelude import *  # Request, Response, Router, HttpServer, ok, ok_json, SocketAddr, ...
 from slight import Connection
@@ -6,21 +6,16 @@ from std.pathlib import Path
 
 
 @fieldwise_init
-struct User(Defaultable, Movable, Writable):
+struct User(Writable):
     var id: Int
     var name: String
     var email: String
-
-    def __init__(out self):
-        self.id = 0
-        self.name = ""
-        self.email = ""
 
 
 # There's issues with threading and use of sqlite, passing a pointer to the connection
 # Leads to a sqlite misuse error. So we just open a new connection for each request. This is not ideal, but it works for this example.
 @fieldwise_init
-struct GetUserHandler(Copyable, Handler, Movable):
+struct GetUserHandler(Copyable, Handler):
     var db_path: Path
 
     def serve(self, req: Request) raises -> Response:
@@ -28,10 +23,11 @@ struct GetUserHandler(Copyable, Handler, Movable):
         var id = Int(req.param("id"))
         var stmt = db.prepare("SELECT id, name, email FROM users WHERE id = ? LIMIT 1;")
         var rows = stmt.query[User]((id,))
-        try:
-            return ok(serialize(next(rows)))
-        except:
+        var row = rows.next()
+        # Checked before `.value()`, which aborts the whole process on an empty `Optional`.
+        if not row:
             return Response(status=404, body=List("User not found".as_bytes()))
+        return ok(to_json(row.value()))
 
 
 def main() raises:

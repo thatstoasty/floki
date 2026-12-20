@@ -11,5 +11,5 @@ example = "bash -c 'mojo server.mojo & pid=$! && sleep 3 && mojo client.mojo && 
 
 [dependencies]
 floki = { path = "../.." }
-flare = { git = "https://github.com/ehsanmok/flare.git", tag = "v0.10.0" }
-slight = { git = "https://github.com/thatstoasty/slight.git", tag = "v0.3.0" }
+flare = { git = "https://github.com/ehsanmok/flare.git", tag = "v0.14.0" }
+slight = { git = "https://github.com/thatstoasty/slight.git", tag = "v0.5.0" }

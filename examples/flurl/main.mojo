@@ -2,15 +2,16 @@
 from prism import ArgSet, Command, Flag, FlagSet, exact_args, read_args
 from std.sys import exit, stderr
 
-from floki import ConnectionError, Headers, RequestError, Response, Session, Timeout, TimeoutError
+from floki import Headers, RequestError, Response, Session, Timeout
 
 
 def parse_headers(raw: List[String]) raises -> Headers:
     """Parses `Key: Value` entries into `Headers`."""
     var headers = Headers()
     for entry in raw:
-        var idx = entry.find(":")
-        if idx <= 0:
+        # A missing colon and a leading one (an empty name) are both invalid.
+        var idx = entry.find(":").or_else(0)
+        if idx == 0:
             raise Error("Invalid header, expected 'Key: Value': ", entry)
         headers[String(entry[byte=0:idx].strip())] = String(entry[byte = idx + 1 :].strip())
     return headers^
@@ -90,12 +91,13 @@ def run(args: ArgSet, flags: FlagSet) raises -> None:
         if not silent:
             print("flurl:", e, file=stderr)
         # Mirror curl's exit codes for the common failure cases.
-        if e.isa[ConnectionError]():
-            exit(7)
-        elif e.isa[TimeoutError]():
-            exit(28)
-        exit(1)
-        return
+        match e:
+            case .connection(_):
+                exit(7)
+            case .timeout(_):
+                exit(28)
+            case _:
+                exit(1)
 
     if flags.get[Bool]("fail").or_else(False) and response.status.code >= 400:
         if not silent:

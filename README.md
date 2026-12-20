@@ -2,7 +2,7 @@
 
 A `requests` like HTTP client for Mojo, leveraging `libcurl` under the hood.
 
-![Mojo Version](https://img.shields.io/badge/Mojo%F0%9F%94%A5-1.2.0-orange)
+![Mojo Version](https://img.shields.io/badge/Mojo%F0%9F%94%A5-1.3.0-orange)
 ![Build Status](https://github.com/thatstoasty/floki/actions/workflows/build.yml/badge.svg)
 ![Test Status](https://github.com/thatstoasty/floki/actions/workflows/test.yml/badge.svg)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
@@ -36,7 +36,7 @@ There's two ways to build `floki` from source: directly from the Git repository 
 Run the following commands in your terminal:
 
 ```bash
-pixi add floki --git "https://github.com/thatstoasty/floki.git" --tag "v0.4.2" && pixi install
+pixi add floki --git "https://github.com/thatstoasty/floki.git" --tag "v0.5.0" && pixi install
 ```
 
 #### Building from source: Local
@@ -95,6 +95,7 @@ Compile-time defines take priority over environment variables. If neither is set
 Floki aims to provide a `requests`-like experience on top of `libcurl`.
 
 - All standard HTTP methods: `get`, `post`, `put`, `patch`, `delete`, `head`, and `options`.
+- `query` for the QUERY method ([RFC 10008](https://www.rfc-editor.org/rfc/rfc10008.html)): a safe, idempotent request that carries its query in the body.
 - One-shot free functions (`floki.get(...)`) or a reusable `Session` that persists configuration across requests.
 - Request bodies from JSON, form-encoded data, raw bytes, files, or your own structs.
 - Authentication helpers (Basic, Bearer) plus a pluggable `Auth` trait for custom schemes.
@@ -116,6 +117,7 @@ def main() raises -> None:
 
     var session = Session()
     var r2 = session.delete("https://httpbin.org/delete")
+    var r3 = session.query("https://httpbingo.org/anything", data={"limit": 10})
 ```
 
 ### Request bodies: JSON, forms, and more
@@ -169,7 +171,7 @@ For typed JSON, deserialize straight into a struct with `r.as[T]()`:
 import floki
 
 @fieldwise_init
-struct Todo(Defaultable, Deinitable, Movable):
+struct Todo(Defaultable):
     var id: Int
     var title: String
 
@@ -193,42 +195,38 @@ connection, a timeout, a TLS problem — floki raises a `RequestError`. (This is
 from `HTTPError`, which `raise_for_status()` raises when a response *was* received but
 carried a non-2xx status.)
 
-A `RequestError` wraps one of several concrete error types:
+`RequestError` is a union with one case per category of failure:
 
-| Concrete type | Raised when |
+| Case | Raised when |
 | --- | --- |
-| `TimeoutError` | The request exceeded its configured timeout. |
-| `ConnectionError` | The server couldn't be reached (DNS failure, refused/dropped connection). |
-| `TLSError` | A TLS/SSL handshake or certificate-verification failure. |
-| `TooManyRedirectsError` | The request followed more redirects than allowed. |
-| `TransportError` | Any other transport-level failure. |
+| `.timeout(code)` | The request exceeded its configured timeout. |
+| `.connection(code)` | The server couldn't be reached (DNS failure, refused/dropped connection). |
+| `.tls(code)` | A TLS/SSL handshake or certificate-verification failure. |
+| `.too_many_redirects(code)` | The request followed more redirects than allowed. |
+| `.transport(code)` | Any other transport-level failure. |
+| `.other(error)` | The request could not be prepared, e.g. its body could not be serialized. |
 
-Use `error.isa[T]()` to test which type it holds and `error[T]` to pull the concrete
-value out:
+`code` is the libcurl result code behind the failure, and `error` is a plain `Error`.
+Use `match` to branch on the category:
 
 ```mojo
 import floki
-from floki import ConnectionError, TimeoutError, TLSError
 
 def main() raises -> None:
     try:
         var r = floki.get("https://example.com")
         print(r.status.code)
     except e:  # `e` is a `RequestError`
-        if e.isa[TimeoutError]():
-            print("Timed out:", e[TimeoutError])
-        elif e.isa[ConnectionError]():
-            print("Could not connect:", e[ConnectionError])
-        elif e.isa[TLSError]():
-            print("TLS failure:", e[TLSError])
-        else:
-            print("Request failed:", e)
+        match e:
+            case .timeout(_):
+                print("Timed out:", e)
+            case .connection(_):
+                print("Could not connect:", e)
+            case .tls(_):
+                print("TLS failure:", e)
+            case _:
+                print("Request failed:", e)
 ```
-
-- `error.isa[T]()` returns `True` when the `RequestError` currently holds a value of
-  type `T`.
-- `error[T]` (the `__getitem_param__` subscript) returns the underlying value of type
-  `T`. Only call it after `isa[T]()` has confirmed the type.
 
 If you don't need to branch on the category, a `RequestError` is `Writable`, so you can
 print or format it directly for a human-readable message.

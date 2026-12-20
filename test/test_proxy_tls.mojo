@@ -4,6 +4,7 @@ from floki.session import Session
 from floki.tls import TLS
 from std.pathlib import Path
 from std.testing import TestSuite, assert_equal, assert_false, assert_raises, assert_true
+from harness import TEST_ENDPOINT, endpoint_host, run_suite
 
 import floki
 
@@ -68,8 +69,8 @@ def test_tls_verification_disabled_succeeds() raises -> None:
 
 def test_proxy_is_bypassed_for_no_proxy_host() raises -> None:
     # The bogus proxy is never contacted because the target host is in no_proxy.
-    var session = Session(proxy=Proxy("http://127.0.0.1:9", no_proxy=["httpbingo.org"]))
-    var response = session.get("https://httpbingo.org/get")
+    var session = Session(proxy=Proxy("http://127.0.0.1:9", no_proxy=[endpoint_host()]))
+    var response = session.get(String(TEST_ENDPOINT, "/get"))
     assert_equal(response.status, Status.OK)
 
 
@@ -78,7 +79,7 @@ def test_proxy_is_applied() raises -> None:
     # proxy is actually routed through rather than ignored.
     with assert_raises():
         var session = Session(proxy=Proxy("http://127.0.0.1:9"))
-        _ = session.get("https://httpbingo.org/get")
+        _ = session.get(String(TEST_ENDPOINT, "/get"))
 
 
 def test_free_function_forwards_tls() raises -> None:
@@ -87,4 +88,4 @@ def test_free_function_forwards_tls() raises -> None:
 
 
 def main() raises -> None:
-    TestSuite.discover_tests[__functions_in_module()]().run()
+    run_suite(TestSuite.discover_tests[__functions_in_module()]())
