@@ -214,7 +214,6 @@ def fd_seek_callback(
     """
     guard case .some(user_ptr) = userdata else:
         return c_int(CURL_SEEKFUNC_CANTSEEK)
-
     var moved = user_ptr.unsafe_bitcast[FileUpload]()[].seek(Int(offset))
     return c_int(CURL_SEEKFUNC_OK) if moved else c_int(CURL_SEEKFUNC_CANTSEEK)
 
@@ -238,7 +237,6 @@ def fd_read_callback(
     """
     guard case .some(user_ptr) = userdata else:
         return CURL_READFUNC_ABORT
-
     var upload = user_ptr.unsafe_bitcast[FileUpload]()
     var buffer_size = size * nmemb  # Max bytes we can write to ptr
 

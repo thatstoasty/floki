@@ -77,7 +77,6 @@ def _build_url_with_query(
     # The query goes before any fragment, which is never sent to the server.
     var end = url.find("#").or_else(url.byte_length())
     var base = url[byte=0:end]
-
     # Preserve any query string already present on the URL: the first appended
     # parameter needs `&` rather than `?` in that case, or nothing if it already ends in one.
     var separator = "?"
@@ -85,7 +84,6 @@ def _build_url_with_query(
         separator = ""
     elif "?" in base:
         separator = "&"
-
     var full_url = String(t"{base}{separator}")
     for i, pair in enumerate(query_parameters.items()):
         full_url.write(t"{easy.escape(pair.key)}={easy.escape(pair.value)}")
@@ -1188,6 +1186,290 @@ struct Session:
                 auth=auth,
                 allow_redirects=allow_redirects,
             )
+
+    def query[
+        A: Auth = NoAuth, //
+    ](
+        mut self,
+        var url: String,
+        var headers: Headers = Headers(),
+        var data: emberjson.Object = {},
+        query_parameters: Dict[String, String] = {},
+        auth: Optional[A] = None,
+        allow_redirects: Optional[Bool] = None,
+    ) raises RequestError -> Response:
+        """Sends a QUERY request to the specified URL.
+
+        QUERY (RFC 10008) is safe and idempotent like GET, but carries its query in the request
+        body. Redirects keep the method and body, except a 303, which is followed with a GET.
+
+        Parameters:
+            A: The concrete `Auth` scheme type, inferred from `auth`.
+
+        Args:
+            url: The URL to which the request is sent.
+            headers: HTTP headers to include in the request.
+            data: The data to include in the body of the QUERY request.
+            query_parameters: Query parameters to include in the request URL.
+            auth: An optional authentication scheme to apply to the request.
+            allow_redirects: Per-request override for following redirects; falls back to the session default when None.
+
+        Returns:
+            The received response.
+
+        Raises:
+            RequestError: If there is a failure in sending or receiving the message.
+
+        #### Examples:
+        ```mojo
+        from floki.session import Session
+
+        def main() raises:
+            var session = Session()
+            var r = session.query("https://httpbingo.org/anything", data={"key": "value"})
+        ```
+        """
+        if "Content-Type" not in headers and "Content-Type" not in self.headers:
+            headers["Content-Type"] = "application/json"
+
+        var json: String
+        try:
+            json = emberjson.to_json(data)
+        except e:
+            raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
+
+        var json_data = json.as_bytes()
+        return self.send[RequestMethod.QUERY](
+            url=url,
+            headers=headers^,
+            data=RequestData(json_data),
+            query_parameters=query_parameters,
+            auth=auth,
+            allow_redirects=allow_redirects,
+        )
+
+    def query[
+        A: Auth = NoAuth, //
+    ](
+        mut self,
+        var url: String,
+        data: FormData,
+        var headers: Headers = Headers(),
+        query_parameters: Dict[String, String] = {},
+        auth: Optional[A] = None,
+        allow_redirects: Optional[Bool] = None,
+    ) raises RequestError -> Response:
+        """Sends a QUERY request with `application/x-www-form-urlencoded` data to the specified URL.
+
+        Parameters:
+            A: The concrete `Auth` scheme type, inferred from `auth`.
+
+        Args:
+            url: The URL to which the request is sent.
+            data: The form fields to include in the body of the QUERY request.
+            headers: HTTP headers to include in the request.
+            query_parameters: Query parameters to include in the request URL.
+            auth: An optional authentication scheme to apply to the request.
+            allow_redirects: Per-request override for following redirects; falls back to the session default when None.
+
+        Returns:
+            The received response.
+
+        Raises:
+            RequestError: If there is a failure in sending or receiving the message.
+
+        #### Examples:
+        ```mojo
+        from floki.session import Session
+        from floki.forms import FormData
+
+        def main() raises:
+            var session = Session()
+            var r = session.query("https://httpbingo.org/anything", data=FormData({"key": "value"}))
+        ```
+        """
+        if "Content-Type" not in headers:
+            headers["Content-Type"] = "application/x-www-form-urlencoded"
+        var encoded = data.encode()
+        return self.send[RequestMethod.QUERY](
+            url=url,
+            headers=headers^,
+            data=RequestData(encoded.as_bytes()),
+            query_parameters=query_parameters,
+            auth=auth,
+            allow_redirects=allow_redirects,
+        )
+
+    def query[
+        T: Deinitable, A: Auth = NoAuth, //
+    ](
+        mut self,
+        var url: String,
+        data: T,
+        var headers: Headers = Headers(),
+        query_parameters: Dict[String, String] = {},
+        auth: Optional[A] = None,
+        allow_redirects: Optional[Bool] = None,
+    ) raises RequestError -> Response:
+        """Sends a QUERY request to the specified URL.
+
+        Parameters:
+            T: The type of the data to serialize into the request body.
+            A: The concrete `Auth` scheme type, inferred from `auth`.
+
+        Args:
+            url: The URL to which the request is sent.
+            data: The data to include in the body of the QUERY request.
+            headers: HTTP headers to include in the request.
+            query_parameters: Query parameters to include in the request URL.
+            auth: An optional authentication scheme to apply to the request.
+            allow_redirects: Per-request override for following redirects; falls back to the session default when None.
+
+        Returns:
+            The received response.
+
+        Raises:
+            RequestError: If there is a failure in sending or receiving the message.
+
+        #### Examples:
+        ```mojo
+        from floki.session import Session
+
+        @fieldwise_init
+        struct Point(Deinitable):
+            var x: Int
+            var y: Int
+
+        def main() raises:
+            var session = Session()
+            var r = session.query("https://httpbingo.org/anything", data=Point(0, 1))
+        ```
+        """
+        if "Content-Type" not in headers and "Content-Type" not in self.headers:
+            headers["Content-Type"] = "application/json"
+        var json: String
+        try:
+            json = emberjson.to_json(data)
+        except e:
+            raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
+
+        var json_data = json.as_bytes()
+        return self.send[RequestMethod.QUERY](
+            url=url,
+            headers=headers^,
+            data=RequestData(json_data),
+            query_parameters=query_parameters,
+            auth=auth,
+            allow_redirects=allow_redirects,
+        )
+
+    def query[
+        mut: Bool, origin: Origin[mut=mut], A: Auth = NoAuth, //
+    ](
+        mut self,
+        var url: String,
+        data: Span[Byte, origin],
+        var headers: Headers = Headers(),
+        query_parameters: Dict[String, String] = {},
+        auth: Optional[A] = None,
+        allow_redirects: Optional[Bool] = None,
+    ) raises RequestError -> Response:
+        """Sends a QUERY request to the specified URL.
+
+        Set the `Content-Type` header to the format of `data`: servers use it to interpret the
+        query, and libcurl labels the body `application/x-www-form-urlencoded` without it.
+
+        Parameters:
+            mut: Whether the data span is mutable.
+            origin: The origin of the data span.
+            A: The concrete `Auth` scheme type, inferred from `auth`.
+
+        Args:
+            url: The URL to which the request is sent.
+            data: The data to include in the body of the QUERY request.
+            headers: HTTP headers to include in the request.
+            query_parameters: Query parameters to include in the request URL.
+            auth: An optional authentication scheme to apply to the request.
+            allow_redirects: Per-request override for following redirects; falls back to the session default when None.
+
+        Returns:
+            The received response.
+
+        Raises:
+            RequestError: If there is a failure in sending or receiving the message.
+
+        #### Examples:
+        ```mojo
+        from floki.session import Session
+
+        def main() raises:
+            var session = Session()
+            var r = session.query("https://httpbingo.org/anything", data="SELECT 1".as_bytes(), headers={"Content-Type": "application/sql"})
+        ```
+        """
+        return self.send[RequestMethod.QUERY](
+            url=url,
+            headers=headers^,
+            data=RequestData[ImmOrigin(origin)](data),
+            query_parameters=query_parameters,
+            auth=auth,
+            allow_redirects=allow_redirects,
+        )
+
+    def query[
+        A: Auth = NoAuth, //
+    ](
+        mut self,
+        var url: String,
+        data: FileHandle,
+        var headers: Headers = Headers(),
+        query_parameters: Dict[String, String] = {},
+        auth: Optional[A] = None,
+        allow_redirects: Optional[Bool] = None,
+    ) raises RequestError -> Response:
+        """Sends a QUERY request to the specified URL.
+
+        Set the `Content-Type` header to the format of `data`: servers use it to interpret the
+        query, and libcurl labels the body `application/x-www-form-urlencoded` without it.
+
+        A file that cannot be rewound, such as a pipe, cannot be sent twice, so a redirect that
+        repeats the request (301, 302, 307 or 308) raises a `RequestError`.
+
+        Parameters:
+            A: The concrete `Auth` scheme type, inferred from `auth`.
+
+        Args:
+            url: The URL to which the request is sent.
+            data: The data to include in the body of the QUERY request.
+            headers: HTTP headers to include in the request.
+            query_parameters: Query parameters to include in the request URL.
+            auth: An optional authentication scheme to apply to the request.
+            allow_redirects: Per-request override for following redirects; falls back to the session default when None.
+
+        Returns:
+            The received response.
+
+        Raises:
+            RequestError: If there is a failure in sending or receiving the message.
+
+        #### Examples:
+        ```mojo
+        from floki.session import Session
+
+        def main() raises:
+            var session = Session()
+            with open("data.json", "r") as file:
+                var r = session.query("https://httpbingo.org/anything", data=file, headers={"Content-Type": "application/json"})
+        ```
+        """
+        return self.send[RequestMethod.QUERY](
+            url=url,
+            headers=headers^,
+            data=RequestData(Pointer(to=data)),
+            query_parameters=query_parameters,
+            auth=auth,
+            allow_redirects=allow_redirects,
+        )
 
     def put[
         A: Auth, //, stream: Bool = False
