@@ -284,7 +284,7 @@ struct Session(Movable):
                 if case .some(ca_bundle) = tls.ca_bundle:
                     stage = "Failed to set TLS CA bundle:"
                     _ = self.easy.ca_info(ca_bundle)
-                if case .some(ca_path) = tls.ca_bundle:
+                if case .some(ca_path) = tls.ca_path:
                     stage = "Failed to set TLS CA path:"
                     _ = self.easy.ca_path(ca_path)
 
