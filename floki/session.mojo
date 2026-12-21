@@ -753,12 +753,12 @@ struct Session:
             )
 
     def stream[
-        A: Auth = NoAuth, //, method: RequestMethod = .get
+        A: Auth, //, method: RequestMethod = .get
     ](
         mut self,
         var url: String,
         var headers: Headers = Headers(),
-        query_parameters: Dict[String, String] = {},
+        query_parameters: Dict[String, String] = Dict[String, String](),
         auth: A = NoAuth(),
         allow_redirects: Optional[Bool] = None,
     ) raises RequestError -> StreamingResponse:
@@ -766,6 +766,9 @@ struct Session:
 
         The body is then read from the returned `StreamingResponse` while it arrives. Use this for server-sent
         events and other responses that go on for long, and for bodies too large to hold in memory.
+
+        Every request method but `head` does the same with `stream=True`, such as `get[stream=True]`. This takes
+        any method, and with `data`, sends a body with a method whose own function takes none, such as DELETE.
 
         The session can be used while the response is being read, including for other streams. They share its
         cookies and open connections. The response may also outlive the session.
@@ -797,28 +800,36 @@ struct Session:
 
         def main() raises:
             var session = Session()
-            var response = session.stream("https://httpbingo.org/sse")
+            var response = session.stream[.delete]("https://httpbingo.org/anything")
             response.raise_for_status()
-            while case .some(event) = response.next_event():
-                print(event.data)
+            while case .some(line) = response.next_line():
+                print(line)
         ```
         """
-        return self._stream[method](url, headers^, List[Byte](), query_parameters, auth, allow_redirects)
+        return self._stream[method](
+            url^,
+            headers^,
+            List[Byte](),
+            query_parameters,
+            auth,
+            allow_redirects,
+        )
 
     def stream[
-        A: Auth = NoAuth, //, method: RequestMethod = .post
+        A: Auth, //, method: RequestMethod = .post
     ](
         mut self,
         var url: String,
         data: emberjson.Object,
         var headers: Headers = Headers(),
-        query_parameters: Dict[String, String] = {},
+        query_parameters: Dict[String, String] = Dict[String, String](),
         auth: A = NoAuth(),
         allow_redirects: Optional[Bool] = None,
     ) raises RequestError -> StreamingResponse:
         """Sends a request with a JSON object, and returns as soon as the response's headers arrive.
 
-        See `stream` without `data` for how timeouts, retries and the session apply.
+        See `stream` without `data` for how timeouts, retries and the session apply. For POST, PUT, PATCH and
+        QUERY, the method's own function with `stream=True` does the same.
 
         Parameters:
             A: The concrete `Auth` scheme type, inferred from `auth`.
@@ -844,7 +855,7 @@ struct Session:
 
         def main() raises:
             var session = Session()
-            var response = session.stream("https://httpbingo.org/anything", data={"key": "value"})
+            var response = session.stream[.delete]("https://httpbingo.org/anything", data={"key": "value"})
             while case .some(line) = response.next_line():
                 print(line)
         ```
@@ -854,13 +865,13 @@ struct Session:
         return self._stream[method](url, headers^, body^, query_parameters, auth, allow_redirects)
 
     def stream[
-        D: Deinitable, A: Auth = NoAuth, //, method: RequestMethod = .post
+        D: Deinitable, A: Auth, //, method: RequestMethod = .post
     ](
         mut self,
         var url: String,
         data: D,
         var headers: Headers = Headers(),
-        query_parameters: Dict[String, String] = {},
+        query_parameters: Dict[String, String] = Dict[String, String](),
         auth: A = NoAuth(),
         allow_redirects: Optional[Bool] = None,
     ) raises RequestError -> StreamingResponse:
@@ -869,10 +880,11 @@ struct Session:
         `data` is sent as by `post`, except that the request owns its body, so it may outlive `data`: bytes are
         copied, and a file may be closed once this returns, even if the server has not received all of it yet.
 
-        See `stream` without `data` for how timeouts, retries and the session apply.
+        See `stream` without `data` for how timeouts, retries and the session apply. For POST, PUT, PATCH and
+        QUERY, the method's own function with `stream=True` does the same.
 
         Parameters:
-            D: The type of `data`.
+            D: The type of `data`. If it conforms to `Payload`, this function will use it's `owned_body` method. Otherwise, data will be seralized to a JSON string.
             A: The concrete `Auth` scheme type, inferred from `auth`.
             method: The HTTP method to use for the request.
 
@@ -898,7 +910,7 @@ struct Session:
         def main() raises:
             var session = Session()
             with open("data.json", "r") as file:
-                var response = session.stream("https://httpbingo.org/anything", data=file)
+                var response = session.stream[.delete]("https://httpbingo.org/anything", data=file)
                 while case .some(line) = response.next_line():
                     print(line)
         ```
@@ -1003,19 +1015,21 @@ struct Session:
             raise RequestError(Error("Failed to read response: ", e))
 
     def get[
-        A: Auth = NoAuth, //
+        A: Auth, //, stream: Bool = False
     ](
         mut self,
         var url: String,
         var headers: Headers = Headers(),
-        query_parameters: Dict[String, String] = {},
+        query_parameters: Dict[String, String] = Dict[String, String](),
         auth: A = NoAuth(),
         allow_redirects: Optional[Bool] = None,
-    ) raises RequestError -> Response:
+    ) raises RequestError -> StreamingResponse if stream else Response:
         """Sends a GET request to the specified URL.
 
         Parameters:
             A: The concrete `Auth` scheme type, inferred from `auth`.
+            stream: Whether to return as soon as the response's headers arrive, as a `StreamingResponse` whose body
+                is read while it arrives. See `stream` for how timeouts, retries and the session apply then.
 
         Args:
             url: The URL to which the request is sent.
@@ -1025,7 +1039,8 @@ struct Session:
             allow_redirects: Per-request override for following redirects; falls back to the session default when None.
 
         Returns:
-            The received response.
+            The response: buffered whole, or a `StreamingResponse` whose body is read while it arrives if `stream`
+            is true.
 
         Raises:
             RequestError: If there is a failure in sending or receiving the message.
@@ -1038,32 +1053,49 @@ struct Session:
         def main() raises:
             var session = Session()
             var r = session.get("https://httpbin.org/get", auth=BasicAuth("user", "pass"))
+
+            # Read the body while it arrives.
+            var events = session.get[stream=True]("https://httpbingo.org/sse")
+            while case .some(event) = events.next_event():
+                print(event.data)
         ```
         """
-        return self.send[.get](
-            url=url,
-            headers=headers^,
-            data=RequestData(List[Byte]()),
-            query_parameters=query_parameters,
-            auth=auth,
-            allow_redirects=allow_redirects,
-        )
+        comptime if stream:
+            return self._stream[.get](
+                url=url^,
+                headers=headers^,
+                body=List[Byte](),
+                query_parameters=query_parameters,
+                auth=auth,
+                allow_redirects=allow_redirects,
+            )
+        else:
+            return self.send[.get](
+                url=url^,
+                headers=headers^,
+                data=RequestData(List[Byte]()),
+                query_parameters=query_parameters,
+                auth=auth,
+                allow_redirects=allow_redirects,
+            )
 
     def post[
-        A: Auth = NoAuth, //
+        A: Auth, //, stream: Bool = False
     ](
         mut self,
         var url: String,
         var headers: Headers = Headers(),
-        data: emberjson.Object = {},
-        query_parameters: Dict[String, String] = {},
+        data: emberjson.Object = emberjson.Object(),
+        query_parameters: Dict[String, String] = Dict[String, String](),
         auth: A = NoAuth(),
         allow_redirects: Optional[Bool] = None,
-    ) raises RequestError -> Response:
+    ) raises RequestError -> StreamingResponse if stream else Response:
         """Sends a POST request to the specified URL.
 
         Parameters:
             A: The concrete `Auth` scheme type, inferred from `auth`.
+            stream: Whether to return as soon as the response's headers arrive, as a `StreamingResponse` whose body
+                is read while it arrives. See `stream` for how timeouts, retries and the session apply then.
 
         Args:
             url: The URL to which the request is sent.
@@ -1074,7 +1106,8 @@ struct Session:
             allow_redirects: Per-request override for following redirects; falls back to the session default when None.
 
         Returns:
-            The received response.
+            The response: buffered whole, or a `StreamingResponse` whose body is read while it arrives if `stream`
+            is true.
 
         Raises:
             RequestError: If there is a failure in sending or receiving the message.
@@ -1086,21 +1119,43 @@ struct Session:
         def main() raises:
             var session = Session()
             var r = session.post("https://httpbin.org/post", data={"key": "value"})
+
+            # Read the body while it arrives.
+            var streamed = session.post[stream=True]("https://httpbingo.org/anything", data={"key": "value"})
+            print(streamed.read().as_json())
         ```
         """
-        return self.send[.post](url, headers^, data, query_parameters, auth, allow_redirects)
+        comptime if stream:
+            var body = _owned_body(data, headers, self.headers)
+            return self._stream[.post](
+                url=url^,
+                headers=headers^,
+                body=body^,
+                query_parameters=query_parameters,
+                auth=auth,
+                allow_redirects=allow_redirects,
+            )
+        else:
+            return self.send[.post](
+                url=url^,
+                headers=headers^,
+                data=data,
+                query_parameters=query_parameters,
+                auth=auth,
+                allow_redirects=allow_redirects,
+            )
 
     def post[
-        D: Deinitable, A: Auth = NoAuth, //
+        D: Deinitable, A: Auth, //, stream: Bool = False
     ](
         mut self,
         var url: String,
         data: D,
         var headers: Headers = Headers(),
-        query_parameters: Dict[String, String] = {},
+        query_parameters: Dict[String, String] = Dict[String, String](),
         auth: A = NoAuth(),
         allow_redirects: Optional[Bool] = None,
-    ) raises RequestError -> Response:
+    ) raises RequestError -> StreamingResponse if stream else Response:
         """Sends a POST request with a body to the specified URL.
 
         What is sent depends on the type of `data`:
@@ -1115,8 +1170,10 @@ struct Session:
         A `Content-Type` set on the request or the session takes precedence.
 
         Parameters:
-            D: The type of `data`.
+            D: The type of `data`. If it conforms to `Payload`, this function will use it's `owned_body` method. Otherwise, data will be seralized to a JSON string.
             A: The concrete `Auth` scheme type, inferred from `auth`.
+            stream: Whether to return as soon as the response's headers arrive, as a `StreamingResponse` whose body
+                is read while it arrives. See `stream` for how timeouts, retries and the session apply then.
 
         Args:
             url: The URL to which the request is sent.
@@ -1127,7 +1184,8 @@ struct Session:
             allow_redirects: Per-request override for following redirects; falls back to the session default when None.
 
         Returns:
-            The received response.
+            The response: buffered whole, or a `StreamingResponse` whose body is read while it arrives if `stream`
+            is true.
 
         Raises:
             RequestError: If the body cannot be produced, or there is a failure in sending or receiving the message.
@@ -1150,19 +1208,37 @@ struct Session:
                 r = session.post("https://httpbingo.org/anything", data=file)
         ```
         """
-        return self.send[.post](url, headers^, data, query_parameters, auth, allow_redirects)
+        comptime if stream:
+            var body = _owned_body(data, headers, self.headers)
+            return self._stream[.post](
+                url=url^,
+                headers=headers^,
+                body=body^,
+                query_parameters=query_parameters,
+                auth=auth,
+                allow_redirects=allow_redirects,
+            )
+        else:
+            return self.send[.post](
+                url=url^,
+                headers=headers^,
+                data=data,
+                query_parameters=query_parameters,
+                auth=auth,
+                allow_redirects=allow_redirects,
+            )
 
     def query[
-        A: Auth = NoAuth, //
+        A: Auth, //, stream: Bool = False
     ](
         mut self,
         var url: String,
         var headers: Headers = Headers(),
-        data: emberjson.Object = {},
-        query_parameters: Dict[String, String] = {},
+        data: emberjson.Object = emberjson.Object(),
+        query_parameters: Dict[String, String] = Dict[String, String](),
         auth: A = NoAuth(),
         allow_redirects: Optional[Bool] = None,
-    ) raises RequestError -> Response:
+    ) raises RequestError -> StreamingResponse if stream else Response:
         """Sends a QUERY request to the specified URL.
 
         QUERY (RFC 10008) is safe and idempotent like GET, but carries its query in the request
@@ -1170,6 +1246,8 @@ struct Session:
 
         Parameters:
             A: The concrete `Auth` scheme type, inferred from `auth`.
+            stream: Whether to return as soon as the response's headers arrive, as a `StreamingResponse` whose body
+                is read while it arrives. See `stream` for how timeouts, retries and the session apply then.
 
         Args:
             url: The URL to which the request is sent.
@@ -1180,7 +1258,8 @@ struct Session:
             allow_redirects: Per-request override for following redirects; falls back to the session default when None.
 
         Returns:
-            The received response.
+            The response: buffered whole, or a `StreamingResponse` whose body is read while it arrives if `stream`
+            is true.
 
         Raises:
             RequestError: If there is a failure in sending or receiving the message.
@@ -1194,19 +1273,37 @@ struct Session:
             var r = session.query("https://httpbingo.org/anything", data={"key": "value"})
         ```
         """
-        return self.send[.query](url, headers^, data, query_parameters, auth, allow_redirects)
+        comptime if stream:
+            var body = _owned_body(data, headers, self.headers)
+            return self._stream[.query](
+                url=url^,
+                headers=headers^,
+                body=body^,
+                query_parameters=query_parameters,
+                auth=auth,
+                allow_redirects=allow_redirects,
+            )
+        else:
+            return self.send[.query](
+                url=url^,
+                headers=headers^,
+                data=data,
+                query_parameters=query_parameters,
+                auth=auth,
+                allow_redirects=allow_redirects,
+            )
 
     def query[
-        D: Deinitable, A: Auth = NoAuth, //
+        D: Deinitable, A: Auth, //, stream: Bool = False
     ](
         mut self,
         var url: String,
         data: D,
         var headers: Headers = Headers(),
-        query_parameters: Dict[String, String] = {},
+        query_parameters: Dict[String, String] = Dict[String, String](),
         auth: A = NoAuth(),
         allow_redirects: Optional[Bool] = None,
-    ) raises RequestError -> Response:
+    ) raises RequestError -> StreamingResponse if stream else Response:
         """Sends a QUERY request with a body to the specified URL.
 
         What is sent depends on the type of `data`:
@@ -1221,8 +1318,10 @@ struct Session:
         A `Content-Type` set on the request or the session takes precedence.
 
         Parameters:
-            D: The type of `data`.
+            D: The type of `data`. If it conforms to `Payload`, this function will use it's `owned_body` method. Otherwise, data will be seralized to a JSON string.
             A: The concrete `Auth` scheme type, inferred from `auth`.
+            stream: Whether to return as soon as the response's headers arrive, as a `StreamingResponse` whose body
+                is read while it arrives. See `stream` for how timeouts, retries and the session apply then.
 
         Args:
             url: The URL to which the request is sent.
@@ -1233,7 +1332,8 @@ struct Session:
             allow_redirects: Per-request override for following redirects; falls back to the session default when None.
 
         Returns:
-            The received response.
+            The response: buffered whole, or a `StreamingResponse` whose body is read while it arrives if `stream`
+            is true.
 
         Raises:
             RequestError: If the body cannot be produced, or there is a failure in sending or receiving the message.
@@ -1256,23 +1356,43 @@ struct Session:
                 r = session.query("https://httpbingo.org/anything", data=file)
         ```
         """
-        return self.send[.query](url, headers^, data, query_parameters, auth, allow_redirects)
+        comptime if stream:
+            var body = _owned_body(data, headers, self.headers)
+            return self._stream[.query](
+                url=url^,
+                headers=headers^,
+                body=body^,
+                query_parameters=query_parameters,
+                auth=auth,
+                allow_redirects=allow_redirects,
+            )
+        else:
+            return self.send[.query](
+                url=url^,
+                headers=headers^,
+                data=data,
+                query_parameters=query_parameters,
+                auth=auth,
+                allow_redirects=allow_redirects,
+            )
 
     def put[
-        A: Auth = NoAuth, //
+        A: Auth, //, stream: Bool = False
     ](
         mut self,
         var url: String,
         var headers: Headers = Headers(),
-        data: emberjson.Object = {},
-        query_parameters: Dict[String, String] = {},
+        data: emberjson.Object = emberjson.Object(),
+        query_parameters: Dict[String, String] = Dict[String, String](),
         auth: A = NoAuth(),
         allow_redirects: Optional[Bool] = None,
-    ) raises RequestError -> Response:
+    ) raises RequestError -> StreamingResponse if stream else Response:
         """Sends a PUT request to the specified URL.
 
         Parameters:
             A: The concrete `Auth` scheme type, inferred from `auth`.
+            stream: Whether to return as soon as the response's headers arrive, as a `StreamingResponse` whose body
+                is read while it arrives. See `stream` for how timeouts, retries and the session apply then.
 
         Args:
             url: The URL to which the request is sent.
@@ -1283,7 +1403,8 @@ struct Session:
             allow_redirects: Per-request override for following redirects; falls back to the session default when None.
 
         Returns:
-            The received response.
+            The response: buffered whole, or a `StreamingResponse` whose body is read while it arrives if `stream`
+            is true.
 
         Raises:
             RequestError: If there is a failure in sending or receiving the message.
@@ -1297,19 +1418,37 @@ struct Session:
             var r = session.put("https://httpbin.org/put", data={"key": "value"})
         ```
         """
-        return self.send[.put](url, headers^, data, query_parameters, auth, allow_redirects)
+        comptime if stream:
+            var body = _owned_body(data, headers, self.headers)
+            return self._stream[.put](
+                url=url^,
+                headers=headers^,
+                body=body^,
+                query_parameters=query_parameters,
+                auth=auth,
+                allow_redirects=allow_redirects,
+            )
+        else:
+            return self.send[.put](
+                url=url^,
+                headers=headers^,
+                data=data,
+                query_parameters=query_parameters,
+                auth=auth,
+                allow_redirects=allow_redirects,
+            )
 
     def put[
-        D: Deinitable, A: Auth = NoAuth, //
+        D: Deinitable, A: Auth, //, stream: Bool = False
     ](
         mut self,
         var url: String,
         data: D,
         var headers: Headers = Headers(),
-        query_parameters: Dict[String, String] = {},
+        query_parameters: Dict[String, String] = Dict[String, String](),
         auth: A = NoAuth(),
         allow_redirects: Optional[Bool] = None,
-    ) raises RequestError -> Response:
+    ) raises RequestError -> StreamingResponse if stream else Response:
         """Sends a PUT request with a body to the specified URL.
 
         What is sent depends on the type of `data`:
@@ -1324,8 +1463,10 @@ struct Session:
         A `Content-Type` set on the request or the session takes precedence.
 
         Parameters:
-            D: The type of `data`.
+            D: The type of `data`. If it conforms to `Payload`, this function will use it's `owned_body` method. Otherwise, data will be seralized to a JSON string.
             A: The concrete `Auth` scheme type, inferred from `auth`.
+            stream: Whether to return as soon as the response's headers arrive, as a `StreamingResponse` whose body
+                is read while it arrives. See `stream` for how timeouts, retries and the session apply then.
 
         Args:
             url: The URL to which the request is sent.
@@ -1336,7 +1477,8 @@ struct Session:
             allow_redirects: Per-request override for following redirects; falls back to the session default when None.
 
         Returns:
-            The received response.
+            The response: buffered whole, or a `StreamingResponse` whose body is read while it arrives if `stream`
+            is true.
 
         Raises:
             RequestError: If the body cannot be produced, or there is a failure in sending or receiving the message.
@@ -1359,22 +1501,42 @@ struct Session:
                 r = session.put("https://httpbingo.org/anything", data=file)
         ```
         """
-        return self.send[.put](url, headers^, data, query_parameters, auth, allow_redirects)
+        comptime if stream:
+            var body = _owned_body(data, headers, self.headers)
+            return self._stream[.put](
+                url=url^,
+                headers=headers^,
+                body=body^,
+                query_parameters=query_parameters,
+                auth=auth,
+                allow_redirects=allow_redirects,
+            )
+        else:
+            return self.send[.put](
+                url=url^,
+                headers=headers^,
+                data=data,
+                query_parameters=query_parameters,
+                auth=auth,
+                allow_redirects=allow_redirects,
+            )
 
     def delete[
-        A: Auth = NoAuth, //
+        A: Auth, //, stream: Bool = False
     ](
         mut self,
         var url: String,
         var headers: Headers = Headers(),
-        query_parameters: Dict[String, String] = {},
+        query_parameters: Dict[String, String] = Dict[String, String](),
         auth: A = NoAuth(),
         allow_redirects: Optional[Bool] = None,
-    ) raises RequestError -> Response:
+    ) raises RequestError -> StreamingResponse if stream else Response:
         """Sends a DELETE request to the specified URL.
 
         Parameters:
             A: The concrete `Auth` scheme type, inferred from `auth`.
+            stream: Whether to return as soon as the response's headers arrive, as a `StreamingResponse` whose body
+                is read while it arrives. See `stream` for how timeouts, retries and the session apply then.
 
         Args:
             url: The URL to which the request is sent.
@@ -1384,7 +1546,8 @@ struct Session:
             allow_redirects: Per-request override for following redirects; falls back to the session default when None.
 
         Returns:
-            The received response.
+            The response: buffered whole, or a `StreamingResponse` whose body is read while it arrives if `stream`
+            is true.
 
         Raises:
             RequestError: If there is a failure in sending or receiving the message.
@@ -1398,30 +1561,42 @@ struct Session:
             var r = session.delete("https://httpbin.org/delete")
         ```
         """
-        return self.send[.delete](
-            url=url,
-            headers=headers^,
-            data=RequestData(List[Byte]()),
-            query_parameters=query_parameters,
-            auth=auth,
-            allow_redirects=allow_redirects,
-        )
+        comptime if stream:
+            return self._stream[.delete](
+                url=url^,
+                headers=headers^,
+                body=List[Byte](),
+                query_parameters=query_parameters,
+                auth=auth,
+                allow_redirects=allow_redirects,
+            )
+        else:
+            return self.send[.delete](
+                url=url^,
+                headers=headers^,
+                data=RequestData(List[Byte]()),
+                query_parameters=query_parameters,
+                auth=auth,
+                allow_redirects=allow_redirects,
+            )
 
     def patch[
-        A: Auth = NoAuth, //
+        A: Auth, //, stream: Bool = False
     ](
         mut self,
         var url: String,
         var headers: Headers = Headers(),
-        data: emberjson.Object = {},
-        query_parameters: Dict[String, String] = {},
+        data: emberjson.Object = emberjson.Object(),
+        query_parameters: Dict[String, String] = Dict[String, String](),
         auth: A = NoAuth(),
         allow_redirects: Optional[Bool] = None,
-    ) raises RequestError -> Response:
+    ) raises RequestError -> StreamingResponse if stream else Response:
         """Sends a PATCH request to the specified URL.
 
         Parameters:
             A: The concrete `Auth` scheme type, inferred from `auth`.
+            stream: Whether to return as soon as the response's headers arrive, as a `StreamingResponse` whose body
+                is read while it arrives. See `stream` for how timeouts, retries and the session apply then.
 
         Args:
             url: The URL to which the request is sent.
@@ -1432,7 +1607,8 @@ struct Session:
             allow_redirects: Per-request override for following redirects; falls back to the session default when None.
 
         Returns:
-            The received response.
+            The response: buffered whole, or a `StreamingResponse` whose body is read while it arrives if `stream`
+            is true.
 
         Raises:
             RequestError: If there is a failure in sending or receiving the message.
@@ -1446,19 +1622,37 @@ struct Session:
             var r = session.patch("https://httpbin.org/patch", data={"key": "value"})
         ```
         """
-        return self.send[.patch](url, headers^, data, query_parameters, auth, allow_redirects)
+        comptime if stream:
+            var body = _owned_body(data, headers, self.headers)
+            return self._stream[.patch](
+                url=url^,
+                headers=headers^,
+                body=body^,
+                query_parameters=query_parameters,
+                auth=auth,
+                allow_redirects=allow_redirects,
+            )
+        else:
+            return self.send[.patch](
+                url=url^,
+                headers=headers^,
+                data=data,
+                query_parameters=query_parameters,
+                auth=auth,
+                allow_redirects=allow_redirects,
+            )
 
     def patch[
-        D: Deinitable, A: Auth = NoAuth, //
+        D: Deinitable, A: Auth, //, stream: Bool = False
     ](
         mut self,
         var url: String,
         data: D,
         var headers: Headers = Headers(),
-        query_parameters: Dict[String, String] = {},
+        query_parameters: Dict[String, String] = Dict[String, String](),
         auth: A = NoAuth(),
         allow_redirects: Optional[Bool] = None,
-    ) raises RequestError -> Response:
+    ) raises RequestError -> StreamingResponse if stream else Response:
         """Sends a PATCH request with a body to the specified URL.
 
         What is sent depends on the type of `data`:
@@ -1473,8 +1667,10 @@ struct Session:
         A `Content-Type` set on the request or the session takes precedence.
 
         Parameters:
-            D: The type of `data`.
+            D: The type of `data`. If it conforms to `Payload`, this function will use it's `owned_body` method. Otherwise, data will be seralized to a JSON string.
             A: The concrete `Auth` scheme type, inferred from `auth`.
+            stream: Whether to return as soon as the response's headers arrive, as a `StreamingResponse` whose body
+                is read while it arrives. See `stream` for how timeouts, retries and the session apply then.
 
         Args:
             url: The URL to which the request is sent.
@@ -1485,7 +1681,8 @@ struct Session:
             allow_redirects: Per-request override for following redirects; falls back to the session default when None.
 
         Returns:
-            The received response.
+            The response: buffered whole, or a `StreamingResponse` whose body is read while it arrives if `stream`
+            is true.
 
         Raises:
             RequestError: If the body cannot be produced, or there is a failure in sending or receiving the message.
@@ -1508,15 +1705,33 @@ struct Session:
                 r = session.patch("https://httpbingo.org/anything", data=file)
         ```
         """
-        return self.send[.patch](url, headers^, data, query_parameters, auth, allow_redirects)
+        comptime if stream:
+            var body = _owned_body(data, headers, self.headers)
+            return self._stream[.patch](
+                url=url^,
+                headers=headers^,
+                body=body^,
+                query_parameters=query_parameters,
+                auth=auth,
+                allow_redirects=allow_redirects,
+            )
+        else:
+            return self.send[.patch](
+                url=url^,
+                headers=headers^,
+                data=data,
+                query_parameters=query_parameters,
+                auth=auth,
+                allow_redirects=allow_redirects,
+            )
 
     def head[
-        A: Auth = NoAuth, //
+        A: Auth, //
     ](
         mut self,
         var url: String,
         var headers: Headers = Headers(),
-        query_parameters: Dict[String, String] = {},
+        query_parameters: Dict[String, String] = Dict[String, String](),
         auth: A = NoAuth(),
         allow_redirects: Optional[Bool] = None,
     ) raises RequestError -> Response:
@@ -1557,19 +1772,21 @@ struct Session:
         )
 
     def options[
-        A: Auth = NoAuth, //
+        A: Auth, //, stream: Bool = False
     ](
         mut self,
         var url: String,
         var headers: Headers = Headers(),
-        query_parameters: Dict[String, String] = {},
+        query_parameters: Dict[String, String] = Dict[String, String](),
         auth: A = NoAuth(),
         allow_redirects: Optional[Bool] = None,
-    ) raises RequestError -> Response:
+    ) raises RequestError -> StreamingResponse if stream else Response:
         """Sends an OPTIONS request to the specified URL.
 
         Parameters:
             A: The concrete `Auth` scheme type, inferred from `auth`.
+            stream: Whether to return as soon as the response's headers arrive, as a `StreamingResponse` whose body
+                is read while it arrives. See `stream` for how timeouts, retries and the session apply then.
 
         Args:
             url: The URL to which the request is sent.
@@ -1579,7 +1796,8 @@ struct Session:
             allow_redirects: Per-request override for following redirects; falls back to the session default when None.
 
         Returns:
-            The received response.
+            The response: buffered whole, or a `StreamingResponse` whose body is read while it arrives if `stream`
+            is true.
 
         Raises:
             RequestError: If there is a failure in sending or receiving the message.
@@ -1593,11 +1811,21 @@ struct Session:
             var r = session.options("https://httpbin.org/get")
         ```
         """
-        return self.send[.options](
-            url=url,
-            headers=headers^,
-            data=RequestData(List[Byte]()),
-            query_parameters=query_parameters,
-            auth=auth,
-            allow_redirects=allow_redirects,
-        )
+        comptime if stream:
+            return self._stream[.options](
+                url=url^,
+                headers=headers^,
+                body=List[Byte](),
+                query_parameters=query_parameters,
+                auth=auth,
+                allow_redirects=allow_redirects,
+            )
+        else:
+            return self.send[.options](
+                url=url^,
+                headers=headers^,
+                data=RequestData(List[Byte]()),
+                query_parameters=query_parameters,
+                auth=auth,
+                allow_redirects=allow_redirects,
+            )

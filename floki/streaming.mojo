@@ -309,7 +309,9 @@ def _cookies(handle: CURL) raises -> CookieJar:
 
 
 struct StreamingResponse(Boolable):
-    """An HTTP response whose body is read while it arrives, as returned by `Session.stream`.
+    """An HTTP response whose body is read while it arrives.
+
+    `Session.get[stream=True]`, `Session.post[stream=True]` and `Session.stream` return one.
 
     The status and headers are there from the start. The body is not: read it with one of `next_chunk`,
     `next_line`, `next_event`, `read` and `write_to`, or loop over `chunks`, `lines` or `events`. Each continues
@@ -457,7 +459,7 @@ struct StreamingResponse(Boolable):
 
         def main() raises:
             var session = Session()
-            var response = session.stream("https://httpbingo.org/drip")
+            var response = session.get[stream=True]("https://httpbingo.org/drip")
             while case .some(chunk) = response.next_chunk():
                 print(len(chunk), "bytes")
         ```
@@ -490,7 +492,7 @@ struct StreamingResponse(Boolable):
 
         def main() raises:
             var session = Session()
-            var response = session.stream("https://httpbingo.org/stream/3")
+            var response = session.get[stream=True]("https://httpbingo.org/stream/3")
             while case .some(line) = response.next_line():
                 print(line)
         ```
@@ -526,7 +528,7 @@ struct StreamingResponse(Boolable):
 
         def main() raises:
             var session = Session()
-            var response = session.stream("https://httpbingo.org/sse")
+            var response = session.get[stream=True]("https://httpbingo.org/sse")
             while case .some(event) = response.next_event():
                 print(event.event, event.data)
         ```
@@ -554,7 +556,7 @@ struct StreamingResponse(Boolable):
 
         def main() raises:
             var session = Session()
-            var response = session.stream("https://httpbingo.org/drip")
+            var response = session.get[stream=True]("https://httpbingo.org/drip")
             for chunk in response.chunks():
                 print(len(chunk), "bytes")
             response.raise_if_error()
@@ -579,7 +581,7 @@ struct StreamingResponse(Boolable):
 
         def main() raises:
             var session = Session()
-            var response = session.stream("https://httpbingo.org/stream/3")
+            var response = session.get[stream=True]("https://httpbingo.org/stream/3")
             for line in response.lines():
                 print(line)
             response.raise_if_error()
@@ -604,7 +606,7 @@ struct StreamingResponse(Boolable):
 
         def main() raises:
             var session = Session()
-            var response = session.stream("https://httpbingo.org/sse")
+            var response = session.get[stream=True]("https://httpbingo.org/sse")
             for event in response.events():
                 print(event.event, event.data)
             response.raise_if_error()
@@ -664,7 +666,7 @@ struct StreamingResponse(Boolable):
 
         def main() raises:
             var session = Session()
-            var response = session.stream("https://httpbingo.org/bytes/100000")
+            var response = session.get[stream=True]("https://httpbingo.org/bytes/100000")
             response.raise_for_status()
             print(response.write_to(Path("/tmp/download.bin")), "bytes")
         ```

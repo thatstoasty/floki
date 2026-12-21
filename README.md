@@ -189,15 +189,16 @@ do not raise.
 
 ### Streaming responses
 
-`Session.stream` returns as soon as the status and headers arrive. The body is then read
-while it arrives, instead of being held in memory as a whole:
+Pass `stream=True` to `get` or `post` to return as soon as the status and headers arrive. The
+response is then a `StreamingResponse`, whose body is read while it arrives instead of being held
+in memory as a whole:
 
 ```mojo
 from floki.session import Session
 
 def main() raises -> None:
     var session = Session()
-    var response = session.stream("https://httpbingo.org/drip")
+    var response = session.get[stream=True]("https://httpbingo.org/drip")
     response.raise_for_status()
     while case .some(chunk) = response.next_chunk():
         print(len(chunk), "bytes")
@@ -211,28 +212,29 @@ def main() raises -> None:
 | `read()` | The rest of the body, e.g. `response.read().as_json()`. |
 | `write_to(path)` | Writes the rest of the body to a file, and returns its size. |
 
-Pass `data` to send a POST, or name another method. It can be anything that `post` takes, including an open file. For example, to read server-sent events
+Every request method but `head` takes `stream=True`, and with it the same arguments as without, such as
+`data` for `post`, including an open file. `Session.stream` with the method, such as `stream[.delete]`,
+also sends a body with a method whose own function takes none. For example, to read server-sent events
 from an API that takes JSON:
 
 ```mojo
-from floki.http import RequestMethod
 from floki.session import Session
 from floki.timeout import Timeout
 
 def main() raises -> None:
     var session = Session(timeout=Timeout(connect=5.0, total=30.0, idle=60.0))
-    var response = session.stream("https://api.example.com/chat", data={"prompt": "Hello"})
+    var response = session.post[stream=True]("https://api.example.com/chat", data={"prompt": "Hello"})
     response.raise_for_status()
     while case .some(event) = response.next_event():
         print(event.event, event.data)
 
-    var updated = session.stream[.put]("https://api.example.com/chat", data={"prompt": "Hi"})
+    var updated = session.put[stream=True]("https://api.example.com/chat", data={"prompt": "Hi"})
 ```
 
 - These methods raise a `RequestError` if the connection fails, so a body that was cut off
   does not look complete.
 - `Timeout.total` ends when the headers arrive. Use `Timeout.idle` to limit each wait for more data.
-- Retries stop once `stream` returns, since part of the body may have been used by then.
+- Retries stop once the streaming request returns, since part of the body may have been used by then.
 - The session stays usable during a stream, also for other streams, which share its cookies and
   connections. Use a session and its streams from one thread at a time.
 - The connection is closed when the response is no longer used, or with `close()`.
@@ -246,7 +248,7 @@ from floki.session import Session
 
 def main() raises -> None:
     var session = Session()
-    var response = session.stream("https://httpbingo.org/stream/3")
+    var response = session.get[stream=True]("https://httpbingo.org/stream/3")
     response.raise_for_status()
     for line in response.lines():
         print(line)

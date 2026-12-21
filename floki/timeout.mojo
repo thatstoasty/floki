@@ -16,13 +16,13 @@ struct Timeout(Copyable, Equatable, Writable):
     var total: Optional[Float64]
     """Maximum time (seconds) allowed for the entire request, or `None` for no limit.
 
-    For `Session.stream`, this ends when the response's headers arrive. Its body may take any time, with `idle`
+    For a streamed response, this ends when the response's headers arrive. Its body may take any time, with `idle`
     as the limit for each wait.
     """
     var idle: Optional[Float64]
     """Maximum time (seconds) to wait without any data arriving or being sent, or `None` for no limit.
 
-    For `Session.stream`, the time between two reads does not count, so the caller can take its time. For requests
+    For a streamed response, the time between two reads does not count, so the caller can take its time. For requests
     that return the whole body at once, this is only checked about once a second, so they can take that much longer
     to fail. The time to connect does not count either: `connect` limits that.
     """

@@ -128,7 +128,7 @@ def test_headers_and_events_arrive_before_the_end() raises -> None:
     var session = Session()
     for path in ["/events", "/redirect"]:
         var start = Int(perf_counter_ns())
-        var response = session.stream(_url(path))
+        var response = session.get[stream=True](_url(path))
         # The first event is sent after 0.4 seconds, and the last after 1.2.
         assert_true(_seconds_since(start) < 0.35, "the headers had to wait for the body")
         assert_equal(response.status, Status.OK)
@@ -146,18 +146,18 @@ def test_headers_and_events_arrive_before_the_end() raises -> None:
 
 def test_redirect_is_returned_when_not_followed() raises -> None:
     var session = Session()
-    var response = session.stream(_url("/redirect"), allow_redirects=False)
+    var response = session.get[stream=True](_url("/redirect"), allow_redirects=False)
     assert_equal(response.status.code, 302)
     assert_equal(response.header("location"), "/events")
     assert_equal(_text(response), "not this")
-    var no_location = session.stream(_url("/redirect-without-location"))
+    var no_location = session.get[stream=True](_url("/redirect-without-location"))
     assert_equal(no_location.status.code, 300)
     assert_equal(_text(no_location), "choose")
 
 
 def test_early_hints_are_not_the_response() raises -> None:
     var session = Session()
-    var response = session.stream(_url("/early-hints"))
+    var response = session.get[stream=True](_url("/early-hints"))
     assert_equal(response.status, Status.OK)
     assert_equal(response.header("link"), "")
     assert_equal(_text(response), "final")
@@ -166,17 +166,17 @@ def test_early_hints_are_not_the_response() raises -> None:
 def test_proxy_connect_is_not_the_response() raises -> None:
     # Always over HTTPS, because only that makes libcurl send a CONNECT.
     var session = Session(proxy=Proxy(_url("")))
-    var response = session.stream("https://httpbingo.org/status/418")
+    var response = session.get[stream=True]("https://httpbingo.org/status/418")
     assert_equal(response.status.code, 418)
     assert_equal(response.header("x-from"), "")
 
 
 def test_empty_body_and_trailers() raises -> None:
     var session = Session()
-    var empty = session.stream(_url("/empty"))
+    var empty = session.get[stream=True](_url("/empty"))
     assert_equal(empty.status, Status.NO_CONTENT)
     assert_false(Bool(empty.next_chunk()))
-    var trailers = session.stream(_url("/trailers"))
+    var trailers = session.get[stream=True](_url("/trailers"))
     assert_equal(_text(trailers), "body")
     var head = session.stream[.head](String(TEST_ENDPOINT, "/get"))
     assert_equal(head.status, Status.OK)
@@ -185,7 +185,7 @@ def test_empty_body_and_trailers() raises -> None:
 
 def test_large_body_arrives_in_small_chunks() raises -> None:
     var session = Session()
-    var response = session.stream(_url("/large"))
+    var response = session.get[stream=True](_url("/large"))
     var total = 0
     var largest = 0
     while case .some(chunk) = response.next_chunk():
@@ -197,14 +197,14 @@ def test_large_body_arrives_in_small_chunks() raises -> None:
 
 def test_write_to_a_file() raises -> None:
     var session = Session()
-    var response = session.stream(_url("/large"))
+    var response = session.get[stream=True](_url("/large"))
     var path = Path(getenv("FLOKI_STREAMING_FILE"))
     var first = len(response.next_chunk().value())
     assert_equal(response.write_to(path), 65536 * 1600 - first)
     assert_equal(path.stat().st_size, 65536 * 1600 - first)
     remove(path)
     var failed = False
-    var other = session.stream(_url("/client"))
+    var other = session.get[stream=True](_url("/client"))
     try:
         _ = other.write_to(Path("/no/such/directory/file"))
     except e:
@@ -221,7 +221,7 @@ def test_write_to_a_file() raises -> None:
 
 def test_dropped_connection_raises_after_the_data() raises -> None:
     var session = Session()
-    var response = session.stream(_url("/dropped"))
+    var response = session.get[stream=True](_url("/dropped"))
     assert_equal(response.next_line().value(), "one")
     assert_equal(response.next_line().value(), "two")
     # It raises again rather than look like the end of the body.
@@ -256,14 +256,14 @@ def _loop_outcome(response: StreamingResponse) -> String:
 
 def test_loops_read_to_the_end() raises -> None:
     var session = Session()
-    var by_chunk = session.stream(_url("/large"))
+    var by_chunk = session.get[stream=True](_url("/large"))
     var total = 0
     for chunk in by_chunk.chunks():
         total += len(chunk)
     by_chunk.raise_if_error()
     assert_equal(total, 65536 * 1600)
 
-    var by_event = session.stream(_url("/events"))
+    var by_event = session.get[stream=True](_url("/events"))
     var data = List[String]()
     for event in by_event.events():
         data.append(event.data)
@@ -273,7 +273,7 @@ def test_loops_read_to_the_end() raises -> None:
 
 def test_error_in_a_loop_is_kept() raises -> None:
     var session = Session(timeout=Timeout(idle=0.3))
-    var dropped = session.stream(_url("/dropped"))
+    var dropped = session.get[stream=True](_url("/dropped"))
     assert_equal(_loop_outcome(dropped), "nothing")
     var lines = List[String]()
     for line in dropped.lines():
@@ -283,14 +283,14 @@ def test_error_in_a_loop_is_kept() raises -> None:
     for _ in range(2):
         assert_equal(_loop_outcome(dropped), "connection")
 
-    var stalled = session.stream(_url("/stalled"))
+    var stalled = session.get[stream=True](_url("/stalled"))
     var received = List[Byte]()
     for chunk in stalled.chunks():
         received.extend(Span(chunk))
     assert_equal(String(from_utf8_lossy=received), "start")
     assert_equal(_loop_outcome(stalled), "timeout")
 
-    var events = session.stream(_url("/dropped"))
+    var events = session.get[stream=True](_url("/dropped"))
     for _ in events.events():
         assert_true(False, "there are no events")
     assert_equal(_loop_outcome(events), "connection")
@@ -298,7 +298,7 @@ def test_error_in_a_loop_is_kept() raises -> None:
 
 def test_leaving_a_loop_early() raises -> None:
     var session = Session()
-    var response = session.stream(_url("/events"))
+    var response = session.get[stream=True](_url("/events"))
     for event in response.events():
         assert_equal(event.data, "0")
         break
@@ -310,9 +310,9 @@ def test_leaving_a_loop_early() raises -> None:
 
 
 def _fails_to_stream(mut session: Session, path: String) raises -> String:
-    """Returns which case of `RequestError` `stream` raises."""
+    """Returns which case of `RequestError` `get[stream=True]` raises."""
     try:
-        _ = session.stream(_url(path))
+        _ = session.get[stream=True](_url(path))
     except e:
         match e:
             case .connection(_):
@@ -343,7 +343,7 @@ def _timeout_detail(mut session: Session, path: String, *, buffered: Bool = Fals
         if buffered:
             _ = session.get(_url(path))
         else:
-            _ = session.stream(_url(path))
+            _ = session.get[stream=True](_url(path))
     except e:
         guard case .timeout(error) = e else:
             raise Error(t"Expected a timeout, got: {e}")
@@ -365,7 +365,7 @@ def test_invalid_header_is_refused() raises -> None:
     var session = Session()
     var message = String("")
     try:
-        _ = session.stream(_url("/client"), headers={"X": "a\nb"})
+        _ = session.get[stream=True](_url("/client"), headers={"X": "a\nb"})
     except e:
         message = String(e)
     assert_true("line break" in message, message)
@@ -373,7 +373,7 @@ def test_invalid_header_is_refused() raises -> None:
 
 def test_idle_timeout_while_reading() raises -> None:
     var session = Session(timeout=Timeout(idle=0.5))
-    var response = session.stream(_url("/stalled"))
+    var response = session.get[stream=True](_url("/stalled"))
     assert_equal(String(from_utf8_lossy=response.next_chunk().value()), "start")
     var start = Int(perf_counter_ns())
     var timed_out = False
@@ -392,7 +392,7 @@ def test_idle_timeout_while_reading() raises -> None:
 def test_timeouts_allow_a_long_stream_and_a_slow_reader() raises -> None:
     # The stream takes 1.2 seconds in total, and at most 0.4 between events.
     var session = Session(timeout=Timeout(total=0.7, idle=0.7))
-    var response = session.stream(_url("/events"))
+    var response = session.get[stream=True](_url("/events"))
     var count = 0
     while case .some(_) = response.next_event():
         count += 1
@@ -417,7 +417,7 @@ def test_idle_timeout_of_a_buffered_request() raises -> None:
 
 def test_raise_for_status_does_not_wait_for_an_endless_body() raises -> None:
     var session = Session()
-    var response = session.stream(_url("/endless-error"))
+    var response = session.get[stream=True](_url("/endless-error"))
     assert_false(Bool(response))
     var start = Int(perf_counter_ns())
     var snippet = String("")
@@ -433,9 +433,9 @@ def test_raise_for_status_does_not_wait_for_an_endless_body() raises -> None:
 
 
 def test_raise_for_status_after_the_caller_took_its_time() raises -> None:
-    # Waiting longer than `idle` between `stream` and `raise_for_status` must not count as idle time.
+    # Waiting longer than `idle` between `get[stream=True]` and `raise_for_status` must not count as idle time.
     var session = Session(timeout=Timeout(idle=1.0))
-    var response = session.stream(_url("/late-error"))
+    var response = session.get[stream=True](_url("/late-error"))
     sleep(1.2)
     var snippet = String("")
     try:
@@ -449,12 +449,12 @@ def test_raise_for_status_after_the_caller_took_its_time() raises -> None:
 
 def test_retry_until_the_headers_are_good() raises -> None:
     var session = Session(retry=Retry(max_retries=2, status_forcelist=[503]))
-    var response = session.stream(_url("/flaky"))
+    var response = session.get[stream=True](_url("/flaky"))
     assert_equal(response.status, Status.OK)
     assert_equal(_text(response), "worked")
     # Once the retries are used up, the last response is returned.
     var once = Session(retry=Retry(max_retries=1, status_forcelist=[503]))
-    var failed = once.stream(_url("/flaky"))
+    var failed = once.get[stream=True](_url("/flaky"))
     assert_equal(failed.status.code, 503)
     assert_equal(_text(failed), "try again")
 
@@ -469,14 +469,32 @@ struct Point:
 
 def test_request_bodies() raises -> None:
     var session = Session()
-    var json = session.stream(_url("/echo"), data={"a": "b"})
+    var json = session.post[stream=True](_url("/echo"), data={"a": "b"})
     assert_equal(_text(json), 'POST application/json {"a":"b"}')
-    var value = session.stream[.put](_url("/echo"), data=Point(1))
+    var value = session.put[stream=True](_url("/echo"), data=Point(1))
     assert_equal(_text(value), 'PUT application/json {"x":1}')
-    var form = session.stream(_url("/echo"), data=FormData({"a": "b"}))
+    var form = session.post[stream=True](_url("/echo"), data=FormData({"a": "b"}))
     assert_equal(_text(form), "POST application/x-www-form-urlencoded a=b")
-    var bytes = session.stream(_url("/echo"), data="raw".as_bytes(), headers={"Content-Type": "text/plain"})
+    var bytes = session.post[stream=True](_url("/echo"), data="raw".as_bytes(), headers={"Content-Type": "text/plain"})
     assert_equal(_text(bytes), "POST text/plain raw")
+
+
+def test_every_method_but_head_streams() raises -> None:
+    var session = Session()
+    var patch = session.patch[stream=True](_url("/echo"), data={"a": "b"})
+    assert_equal(_text(patch), 'PATCH application/json {"a":"b"}')
+    var patch_bytes = session.patch[stream=True](
+        _url("/echo"), data="raw".as_bytes(), headers={"Content-Type": "text/plain"}
+    )
+    assert_equal(_text(patch_bytes), "PATCH text/plain raw")
+    var query = session.query[stream=True](_url("/echo"), data={"a": "b"})
+    assert_equal(_text(query), 'QUERY application/json {"a":"b"}')
+    var query_form = session.query[stream=True](_url("/echo"), data=FormData({"a": "b"}))
+    assert_equal(_text(query_form), "QUERY application/x-www-form-urlencoded a=b")
+    var put = session.put[stream=True](_url("/echo"), data={"a": "b"})
+    assert_equal(_text(put), 'PUT application/json {"a":"b"}')
+    var options = session.options[stream=True](_url("/echo"))
+    assert_equal(_text(options), "OPTIONS - ")
 
 
 def test_json_objects_take_every_path() raises -> None:
@@ -484,7 +502,7 @@ def test_json_objects_take_every_path() raises -> None:
     # A literal with mixed value types needs the `emberjson.Object` overloads.
     var mixed = session.post(_url("/echo"), data={"a": 1, "b": "c"})
     assert_equal(String(mixed.as_text()), 'POST application/json {"a":1,"b":"c"}')
-    var streamed = session.stream[.put](_url("/echo"), data={"a": 1, "b": "c"})
+    var streamed = session.put[stream=True](_url("/echo"), data={"a": 1, "b": "c"})
     assert_equal(_text(streamed), 'PUT application/json {"a":1,"b":"c"}')
     # An object is a `Payload`, so `send` takes it like any other body.
     var object: emberjson.Object = {"n": 2}
@@ -505,7 +523,7 @@ def test_request_bodies_for_methods_that_usually_have_none() raises -> None:
     var options = session.stream[.options](_url("/echo"), data=FormData({"a": "b"}))
     assert_equal(_text(options), "OPTIONS application/x-www-form-urlencoded a=b")
     # Without a body, nothing changes.
-    var empty = session.stream[.delete](_url("/echo"))
+    var empty = session.delete[stream=True](_url("/echo"))
     assert_equal(_text(empty), "DELETE - ")
     var buffered = session.send[.delete](_url("/echo"), {"Content-Type": "text/plain"}, "raw".as_bytes())
     assert_equal(String(buffered.as_text()), "DELETE text/plain raw")
@@ -522,8 +540,8 @@ def test_body_is_still_sent_after_the_response_starts() raises -> None:
     var session = Session()
     var size = 20_000_000
     var response: StreamingResponse
-    # The caller's copy of the body is gone once `stream` returns.
-    response = session.stream(_url("/reject-early"), data=Span(List[Byte](length=size, fill=Byte(ord("y")))))
+    # The caller's copy of the body is gone once `post[stream=True]` returns.
+    response = session.post[stream=True](_url("/reject-early"), data=Span(List[Byte](length=size, fill=Byte(ord("y")))))
     assert_equal(response.status, Status.OK)
     assert_equal(_text(response), String("early ", size, " ", size))
 
@@ -535,14 +553,14 @@ def test_stream_a_file() raises -> None:
         content = f.read()
     for path in ["/echo", "/redirect"]:
         with open("test/data/file.json", "r") as f:
-            var response = session.stream(_url(path), data=f, headers={"Content-Type": "text/plain"})
+            var response = session.post[stream=True](_url(path), data=f, headers={"Content-Type": "text/plain"})
             assert_equal(_text(response), "POST text/plain " + content)
             # Sending the file does not move the caller's position.
             assert_equal(f.read(), content)
     # A retry starts where the first attempt did.
     with open("test/data/file.json", "r") as f:
         _ = f.seek(5)
-        var response = session.stream(_url("/flaky"), data=f)
+        var response = session.post[stream=True](_url("/flaky"), data=f)
         assert_equal(response.status, Status.OK)
         assert_equal(_text(response), String(content[byte=5:]))
 
@@ -550,7 +568,7 @@ def test_stream_a_file() raises -> None:
 def test_stream_request_data() raises -> None:
     var session = Session()
     var text = String("raw")
-    var response = session.stream(
+    var response = session.post[stream=True](
         _url("/echo"),
         data=RequestData(text.as_bytes()),
         headers={"Content-Type": "text/plain"},
@@ -563,7 +581,7 @@ def test_stream_request_data() raises -> None:
         content = f.read()
         _ = f.seek(0)
         upload = FileUpload(f)
-    response = session.stream(
+    response = session.post[stream=True](
         _url("/echo"),
         data=RequestData(Pointer(to=upload)),
         headers={"Content-Type": "text/plain"},
@@ -579,7 +597,7 @@ def test_file_may_be_closed_while_it_is_sent() raises -> None:
     path.write_bytes(List[Byte](length=size, fill=Byte(ord("y"))))
     var response: StreamingResponse
     with open(path, "r") as f:
-        response = session.stream(_url("/reject-early"), data=f)
+        response = session.post[stream=True](_url("/reject-early"), data=f)
     remove(path)
     assert_equal(_text(response), String("early ", size, " ", size))
 
@@ -589,7 +607,7 @@ def test_pipe_is_sent_once() raises -> None:
     var path = getenv("FLOKI_STREAMING_FILE") + ".pipe"
     _ = run(String("mkfifo ", path, " && (printf piped > ", path, " &) > /dev/null 2>&1"))
     with open(path, "r") as f:
-        var response = session.stream(_url("/flaky"), data=f)
+        var response = session.post[stream=True](_url("/flaky"), data=f)
         # A retry would have nothing left to send.
         assert_equal(_text(response), "piped")
     remove(path)
@@ -602,7 +620,7 @@ def test_sent_files_are_closed() raises -> None:
         var before = len(listdir("/dev/fd"))
         for _ in range(10):
             _ = session.post(_url("/echo"), data=f)
-            var response = session.stream(_url("/echo"), data=f)
+            var response = session.post[stream=True](_url("/echo"), data=f)
             _ = response.read()
         assert_equal(len(listdir("/dev/fd")), before)
     _ = session^  # Its own descriptors must stay open until they have been counted.
@@ -613,10 +631,10 @@ def test_sent_files_are_closed() raises -> None:
 
 def test_stream_shares_cookies_with_the_session() raises -> None:
     var session = Session()
-    var first = session.stream(_url("/set-cookie"))
+    var first = session.get[stream=True](_url("/set-cookie"))
     assert_equal(len(first.cookies), 1)
     assert_true("flavor=oat" in session.get(_url("/client")).as_text())
-    var second = session.stream(_url("/client"))
+    var second = session.get[stream=True](_url("/client"))
     assert_true("flavor=oat" in _text(second))
     var other = Session()
     assert_false("flavor=oat" in other.get(_url("/client")).as_text())
@@ -626,15 +644,15 @@ def test_stream_shares_connections_with_the_session() raises -> None:
     var session = Session()
     var first = String(session.get(_url("/client")).as_text())
     for _ in range(2):
-        var response = session.stream(_url("/client"))
+        var response = session.get[stream=True](_url("/client"))
         assert_equal(_text(response), first)
     assert_equal(session.get(_url("/client")).as_text(), first)
 
 
 def test_session_is_usable_during_a_stream() raises -> None:
     var session = Session()
-    var a = session.stream(_url("/events"))
-    var b = session.stream(_url("/events"))
+    var a = session.get[stream=True](_url("/events"))
+    var b = session.get[stream=True](_url("/events"))
     assert_equal(a.next_event().value().data, "0")
     assert_equal(session.get(_url("/client")).status, Status.OK)
     assert_equal(b.next_event().value().data, "0")
@@ -647,7 +665,7 @@ def test_session_is_usable_during_a_stream() raises -> None:
 
 def _stream_from_temporary_session() raises -> StreamingResponse:
     var session = Session()
-    return session.stream(_url("/events"))
+    return session.get[stream=True](_url("/events"))
 
 
 def test_stream_outlives_its_session() raises -> None:
@@ -660,7 +678,7 @@ def test_stream_outlives_its_session() raises -> None:
 
 def test_stream_in_a_with_block() raises -> None:
     var session = Session()
-    with session.stream(_url("/client")) as response:
+    with session.get[stream=True](_url("/client")) as response:
         assert_true(response.read().as_bytes()[0] > 0)
 
 
@@ -669,7 +687,7 @@ def test_stream_in_a_with_block() raises -> None:
 
 def test_stream_from_endpoint() raises -> None:
     var session = Session()
-    var response = session.stream(String(TEST_ENDPOINT, "/sse?count=3&duration=300ms&delay=0s"))
+    var response = session.get[stream=True](String(TEST_ENDPOINT, "/sse?count=3&duration=300ms&delay=0s"))
     response.raise_for_status()
     var count = 0
     while case .some(event) = response.next_event():
@@ -678,14 +696,14 @@ def test_stream_from_endpoint() raises -> None:
         count += 1
     assert_equal(count, 3)
 
-    var lines = session.stream(String(TEST_ENDPOINT, "/stream/4"))
+    var lines = session.get[stream=True](String(TEST_ENDPOINT, "/stream/4"))
     count = 0
     while case .some(line) = lines.next_line():
         assert_true(line.startswith("{"))
         count += 1
     assert_equal(count, 4)
 
-    var bytes = session.stream(String(TEST_ENDPOINT, "/bytes/50000"))
+    var bytes = session.get[stream=True](String(TEST_ENDPOINT, "/bytes/50000"))
     assert_equal(len(bytes.read()), 50000)
 
 

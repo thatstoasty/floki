@@ -145,6 +145,7 @@ class Handler(BaseHTTPRequestHandler):
     do_PATCH = do_POST
     do_DELETE = do_POST
     do_OPTIONS = do_POST
+    do_QUERY = do_POST
 
     def do_CONNECT(self):
         """Acts as a proxy for an HTTPS request."""
