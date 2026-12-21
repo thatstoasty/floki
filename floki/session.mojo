@@ -31,6 +31,16 @@ from mojo_curl.share import Share, ShareData
 from std.pathlib import Path
 from std.builtin.rebind import downcast
 from std.time import perf_counter_ns, sleep
+from std.sys.defines import get_defined_int
+
+
+comptime _NUL: Byte = 0
+comptime _LF: Byte = 10
+comptime _CR: Byte = 13
+comptime _COLON: Byte = 58
+
+# TODO: Add mention of configuring response buffer size in README
+comptime RESPONSE_BUFFER_SIZE = get_defined_int["FLOKI_RESPONSE_BUFFER_SIZE", 8192]()
 
 
 def _build_url_with_query(url: String, query_parameters: Dict[String, String], mut easy: Easy) raises -> String:
@@ -50,6 +60,7 @@ def _build_url_with_query(url: String, query_parameters: Dict[String, String], m
     # The query goes before any fragment, which is never sent to the server.
     var end = url.find("#").or_else(url.byte_length())
     var base = url[byte=0:end]
+
     # Preserve any query string already present on the URL: the first appended
     # parameter needs `&` rather than `?` in that case, or nothing if it already ends in one.
     var separator = "?"
@@ -57,6 +68,7 @@ def _build_url_with_query(url: String, query_parameters: Dict[String, String], m
         separator = ""
     elif "?" in base:
         separator = "&"
+
     var full_url = String(t"{base}{separator}")
     for i, pair in enumerate(query_parameters.items()):
         full_url.write(t"{easy.escape(pair.key)}={easy.escape(pair.value)}")
@@ -81,10 +93,11 @@ def _check_header(name: String, value: String) raises:
         Error: If the name or value contains a line break or NUL byte, or the name a colon.
     """
     for b in name.as_bytes():
-        if b == 0 or b == 10 or b == 13 or b == 58:  # NUL, LF, CR, `:`
+        if b == _NUL or b == _LF or b == _CR or b == _COLON:  # NUL, LF, CR, `:`
             raise Error("Header names cannot contain a line break, NUL byte or colon.")
+
     for b in value.as_bytes():
-        if b == 0 or b == 10 or b == 13:
+        if b == _NUL or b == _LF or b == _CR:
             # The value may be a credential, so it is left out of the message.
             raise Error(t"The value of header '{name}' contains a line break or NUL byte.")
 
@@ -118,6 +131,30 @@ def _set_content_type[P: Payload](mut headers: Headers, session_headers: Headers
             headers["Content-Type"] = String(media_type)
 
 
+def _json(data: emberjson.Object, mut headers: Headers, session_headers: Headers) raises RequestError -> String:
+    """Serializes a JSON object for a request's body.
+
+    Sets the request's `Content-Type` to `application/json`, unless the request or the session has one.
+
+    Args:
+        data: The object to send.
+        headers: The request's headers.
+        session_headers: The session's headers.
+
+    Returns:
+        The serialized object.
+
+    Raises:
+        RequestError: If the object cannot be serialized.
+    """
+    if "Content-Type" not in headers and "Content-Type" not in session_headers:
+        headers["Content-Type"] = "application/json"
+    try:
+        return emberjson.to_json(data)
+    except e:
+        raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
+
+
 def _borrowed_body[
     P: Payload, origin: ImmOrigin, //
 ](ref[origin] data: P, mut storage: RequestBody) raises RequestError -> RequestData[
@@ -145,13 +182,10 @@ def _borrowed_body[
         raise RequestError(e^)
 
 
-def _set_body[
-    origin: ImmOrigin, //, method: RequestMethod
-](mut easy: Easy, data: RequestData[origin]) raises:
+def _set_body[method: RequestMethod](mut easy: Easy, data: RequestData[_]) raises:
     """Sets the request's method and body.
 
     Parameters:
-        origin: The origin of the request data.
         method: The HTTP method to use for the request.
 
     Args:
@@ -197,12 +231,12 @@ def _set_body[
 
 
 def _configure[
-    origin: ImmOrigin, //, method: RequestMethod, A: Auth
+    method: RequestMethod, A: Auth
 ](
     mut easy: Easy,
     url: String,
     var headers: Headers,
-    data: RequestData[origin],
+    data: RequestData[_],
     query_parameters: Dict[String, String],
     auth: Optional[A],
     follow_redirects: Bool,
@@ -215,7 +249,6 @@ def _configure[
     """Sets everything about a request that does not depend on how its response is read.
 
     Parameters:
-        origin: The origin of the request data.
         method: The HTTP method to use for the request.
         A: The concrete `Auth` scheme type.
 
@@ -310,7 +343,7 @@ def _configure[
         for header in session_headers.items():
             if header.key not in headers:
                 headers[header.key] = header.value
-            
+
         for header in headers.items():
             _check_header(header.key, header.value)
 
@@ -419,23 +452,22 @@ struct Session:
         """
         self.easy^.close()
 
-    def send[
-        origin: ImmOrigin, //, method: RequestMethod, A: Auth = NoAuth
+    def _send[
+        method: RequestMethod, A: Auth
     ](
         mut self,
         url: String,
         var headers: Headers,
-        data: RequestData[origin],
+        data: RequestData[_],
         query_parameters: Dict[String, String] = {},
         auth: Optional[A] = None,
         allow_redirects: Optional[Bool] = None,
     ) raises RequestError -> Response:
-        """Sends an HTTP request and returns the corresponding response.
+        """Sends an HTTP request whose body is already a `RequestData`, and returns the response.
 
         The session's `timeout` and `retry` configuration is applied to the request.
 
         Parameters:
-            origin: The origin of the request data.
             method: The HTTP method to use for the request.
             A: The concrete `Auth` scheme type, inferred from `auth`.
 
@@ -476,8 +508,10 @@ struct Session:
             )
 
             # Set the write callback to load the response data into this buffer.
-            var response_body = List[Byte](capacity=8192)
-            _ = self.easy.write_data(Pointer(to=response_body).unsafe_bitcast[NoneType]()).write_function(write_callback)
+            var response_body = List[Byte](capacity=RESPONSE_BUFFER_SIZE)
+            _ = self.easy.write_data(Pointer(to=response_body).unsafe_bitcast[NoneType]()).write_function(
+                write_callback
+            )
 
             if case .some(total_timeout) = self.timeout.total:
                 _ = self.easy.timeout(_milliseconds(total_timeout))
@@ -540,49 +574,64 @@ struct Session:
             raise RequestError(perform_result)
         return response.take()
 
-    def _send_payload[
-        method: RequestMethod, D: AnyType, A: Auth
+    def send[
+        D: Deinitable, A: Auth = NoAuth, //, method: RequestMethod
     ](
         mut self,
         url: String,
         var headers: Headers,
         data: D,
-        query_parameters: Dict[String, String],
-        auth: Optional[A],
-        allow_redirects: Optional[Bool],
+        query_parameters: Dict[String, String] = {},
+        auth: Optional[A] = None,
+        allow_redirects: Optional[Bool] = None,
     ) raises RequestError -> Response:
-        """Sends a request whose body is a `Payload`, borrowing its bytes where it can.
+        """Sends an HTTP request and returns the corresponding response.
+
+        This is what the methods named after HTTP methods call. `data` is sent as by `post`, but must be a `Payload`,
+        such as a `Span[Byte]`, a `String`, a `FormData`, a `FileHandle` or a `RequestData`. Its bytes are borrowed
+        where they can be, so it must not change until this returns.
+
+        The session's `timeout` and `retry` configuration is applied to the request.
 
         Parameters:
-            method: The HTTP method to use for the request.
             D: The type of `data`, which must conform to `Payload`.
-            A: The concrete `Auth` scheme type.
+            A: The concrete `Auth` scheme type, inferred from `auth`.
+            method: The HTTP method to use for the request.
 
         Args:
             url: The URL to which the request is sent.
             headers: HTTP headers to include in the request.
             data: The body of the request.
-            query_parameters: Query parameters to include in the request URL.
+            query_parameters: Query parameters to include in the request URL, regardless of HTTP method.
             auth: An optional authentication scheme to apply to the request.
-            allow_redirects: Per-request override for following redirects.
+            allow_redirects: Per-request override for following redirects; falls back to the session default when None.
 
         Returns:
             The received response.
 
         Raises:
-            RequestError: If the body cannot be produced, or the request fails.
+            RequestError: If the body cannot be produced, or there is a failure in sending or receiving the message.
+
+        #### Examples:
+        ```mojo
+        from floki.session import Session
+
+        def main() raises:
+            var session = Session()
+            var r = session.send[.put]("https://httpbingo.org/anything", {}, "hello".as_bytes())
+        ```
         """
         # `D` is checked here, not declared as a `Payload`: a parameter declared that way does not accept a type that
-        # conforms through an extension, such as `emberjson.Object`.
+        # conforms through an extension, such as `Span`.
         comptime assert conforms_to(D, Payload), "data must conform to Payload"
         ref payload = rebind[downcast[D, Payload]](data)
         _set_content_type(headers, self.headers, payload)
         var storage = RequestBody(List[Byte]())
         var body = _borrowed_body(payload, storage)
-        return self.send[method](url, headers^, body, query_parameters, auth, allow_redirects)
+        return self._send[method](url, headers^, body, query_parameters, auth, allow_redirects)
 
     def _stream_payload[
-        method: RequestMethod, D: AnyType, A: Auth
+        D: Deinitable, A: Auth, //, method: RequestMethod
     ](
         mut self,
         url: String,
@@ -595,9 +644,9 @@ struct Session:
         """Streams a request whose body is a `Payload`, which the request owns.
 
         Parameters:
-            method: The HTTP method to use for the request.
             D: The type of `data`, which must conform to `Payload`.
             A: The concrete `Auth` scheme type.
+            method: The HTTP method to use for the request.
 
         Args:
             url: The URL to which the request is sent.
@@ -613,7 +662,7 @@ struct Session:
         Raises:
             RequestError: If the body cannot be produced, or the request fails before the response's headers arrive.
         """
-        # See `_send_payload` for why `D` is checked here.
+        # See `send` for why `D` is checked here.
         comptime assert conforms_to(D, Payload), "data must conform to Payload"
         ref payload = rebind[downcast[D, Payload]](data)
         _set_content_type(headers, self.headers, payload)
@@ -721,10 +770,11 @@ struct Session:
                 print(line)
         ```
         """
-        return self._stream_payload[method](url, headers^, data, query_parameters, auth, allow_redirects)
+        var json = _json(data, headers, self.headers)
+        return self._stream[method](url, headers^, List[Byte](json.as_bytes()), query_parameters, auth, allow_redirects)
 
     def stream[
-        D: AnyType, A: Auth = NoAuth, //, method: RequestMethod = .post
+        D: Deinitable, A: Auth = NoAuth, //, method: RequestMethod = .post
     ](
         mut self,
         var url: String,
@@ -776,14 +826,12 @@ struct Session:
         comptime if conforms_to(D, Payload):
             return self._stream_payload[method](url, headers^, data, query_parameters, auth, allow_redirects)
         else:
-            comptime assert conforms_to(
-                D, Deinitable
-            ), "data must be a Payload, or a value that can be serialized to JSON"
             if "Content-Type" not in headers and "Content-Type" not in self.headers:
                 headers["Content-Type"] = "application/json"
+
             var json: String
             try:
-                json = emberjson.to_json(rebind[downcast[D, Deinitable]](data))
+                json = emberjson.to_json(data)
             except e:
                 raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
             return self._stream[method](
@@ -894,6 +942,7 @@ struct Session:
         if case .some(total) = self.timeout.total:
             if total > 0:  # 0 means no limit, as for other requests.
                 deadline = Int(perf_counter_ns()) + Int(total * 1e9)
+
         while not transfer.handler().headers_complete and not transfer.ended():
             transfer.step(self.timeout.idle, deadline)
             if case .some(time) = deadline:
@@ -986,10 +1035,11 @@ struct Session:
             var r = session.post("https://httpbin.org/post", data={"key": "value"})
         ```
         """
-        return self._send_payload[.post](url, headers^, data, query_parameters, auth, allow_redirects)
+        var json = _json(data, headers, self.headers)
+        return self.send[.post](url, headers^, json, query_parameters, auth, allow_redirects)
 
     def post[
-        D: AnyType, A: Auth = NoAuth, //
+        D: Deinitable, A: Auth = NoAuth, //
     ](
         mut self,
         var url: String,
@@ -1003,7 +1053,7 @@ struct Session:
 
         What is sent depends on the type of `data`:
 
-        - `Span[Byte]`, such as `String.as_bytes()`: the bytes as they are.
+        - `String`, `StringSpan` or `Span[Byte]`: the bytes as they are.
         - `FormData`: the encoded fields, as `application/x-www-form-urlencoded`.
         - `FileHandle`: the file's contents from its current position. Its position does not move, and a file that
           cannot be rewound, such as a pipe, is not sent again on a retry.
@@ -1049,16 +1099,14 @@ struct Session:
         ```
         """
         comptime if conforms_to(D, Payload):
-            return self._send_payload[.post](url, headers^, data, query_parameters, auth, allow_redirects)
+            return self.send[.post](url, headers^, data, query_parameters, auth, allow_redirects)
         else:
-            comptime assert conforms_to(
-                D, Deinitable
-            ), "data must be a Payload, or a value that can be serialized to JSON"
             if "Content-Type" not in headers and "Content-Type" not in self.headers:
                 headers["Content-Type"] = "application/json"
+
             var json: String
             try:
-                json = emberjson.to_json(rebind[downcast[D, Deinitable]](data))
+                json = emberjson.to_json(data)
             except e:
                 raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
 
@@ -1114,10 +1162,11 @@ struct Session:
             var r = session.query("https://httpbingo.org/anything", data={"key": "value"})
         ```
         """
-        return self._send_payload[.query](url, headers^, data, query_parameters, auth, allow_redirects)
+        var json = _json(data, headers, self.headers)
+        return self.send[.query](url, headers^, json, query_parameters, auth, allow_redirects)
 
     def query[
-        D: AnyType, A: Auth = NoAuth, //
+        D: Deinitable, A: Auth = NoAuth, //
     ](
         mut self,
         var url: String,
@@ -1131,7 +1180,7 @@ struct Session:
 
         What is sent depends on the type of `data`:
 
-        - `Span[Byte]`, such as `String.as_bytes()`: the bytes as they are.
+        - `String`, `StringSpan` or `Span[Byte]`: the bytes as they are.
         - `FormData`: the encoded fields, as `application/x-www-form-urlencoded`.
         - `FileHandle`: the file's contents from its current position. Its position does not move, and a file that
           cannot be rewound, such as a pipe, is not sent again on a retry.
@@ -1177,16 +1226,14 @@ struct Session:
         ```
         """
         comptime if conforms_to(D, Payload):
-            return self._send_payload[.query](url, headers^, data, query_parameters, auth, allow_redirects)
+            return self.send[.query](url, headers^, data, query_parameters, auth, allow_redirects)
         else:
-            comptime assert conforms_to(
-                D, Deinitable
-            ), "data must be a Payload, or a value that can be serialized to JSON"
             if "Content-Type" not in headers and "Content-Type" not in self.headers:
                 headers["Content-Type"] = "application/json"
+
             var json: String
             try:
-                json = emberjson.to_json(rebind[downcast[D, Deinitable]](data))
+                json = emberjson.to_json(data)
             except e:
                 raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
 
@@ -1239,10 +1286,11 @@ struct Session:
             var r = session.put("https://httpbin.org/put", data={"key": "value"})
         ```
         """
-        return self._send_payload[.put](url, headers^, data, query_parameters, auth, allow_redirects)
+        var json = _json(data, headers, self.headers)
+        return self.send[.put](url, headers^, json, query_parameters, auth, allow_redirects)
 
     def put[
-        D: AnyType, A: Auth = NoAuth, //
+        D: Deinitable, A: Auth = NoAuth, //
     ](
         mut self,
         var url: String,
@@ -1256,7 +1304,7 @@ struct Session:
 
         What is sent depends on the type of `data`:
 
-        - `Span[Byte]`, such as `String.as_bytes()`: the bytes as they are.
+        - `String`, `StringSpan` or `Span[Byte]`: the bytes as they are.
         - `FormData`: the encoded fields, as `application/x-www-form-urlencoded`.
         - `FileHandle`: the file's contents from its current position. Its position does not move, and a file that
           cannot be rewound, such as a pipe, is not sent again on a retry.
@@ -1302,17 +1350,14 @@ struct Session:
         ```
         """
         comptime if conforms_to(D, Payload):
-            return self._send_payload[.put](url, headers^, data, query_parameters, auth, allow_redirects)
+            return self.send[.put](url, headers^, data, query_parameters, auth, allow_redirects)
         else:
-            comptime assert conforms_to(
-                D, Deinitable
-            ), "data must be a Payload, or a value that can be serialized to JSON"
             if "Content-Type" not in headers and "Content-Type" not in self.headers:
                 headers["Content-Type"] = "application/json"
 
             var json_data: String
             try:
-                json_data = emberjson.to_json(rebind[downcast[D, Deinitable]](data))
+                json_data = emberjson.to_json(data)
             except e:
                 raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
 
@@ -1411,10 +1456,11 @@ struct Session:
             var r = session.patch("https://httpbin.org/patch", data={"key": "value"})
         ```
         """
-        return self._send_payload[.patch](url, headers^, data, query_parameters, auth, allow_redirects)
+        var json = _json(data, headers, self.headers)
+        return self.send[.patch](url, headers^, json, query_parameters, auth, allow_redirects)
 
     def patch[
-        D: AnyType, A: Auth = NoAuth, //
+        D: Deinitable, A: Auth = NoAuth, //
     ](
         mut self,
         var url: String,
@@ -1428,7 +1474,7 @@ struct Session:
 
         What is sent depends on the type of `data`:
 
-        - `Span[Byte]`, such as `String.as_bytes()`: the bytes as they are.
+        - `String`, `StringSpan` or `Span[Byte]`: the bytes as they are.
         - `FormData`: the encoded fields, as `application/x-www-form-urlencoded`.
         - `FileHandle`: the file's contents from its current position. Its position does not move, and a file that
           cannot be rewound, such as a pipe, is not sent again on a retry.
@@ -1474,16 +1520,14 @@ struct Session:
         ```
         """
         comptime if conforms_to(D, Payload):
-            return self._send_payload[.patch](url, headers^, data, query_parameters, auth, allow_redirects)
+            return self.send[.patch](url, headers^, data, query_parameters, auth, allow_redirects)
         else:
-            comptime assert conforms_to(
-                D, Deinitable
-            ), "data must be a Payload, or a value that can be serialized to JSON"
             if "Content-Type" not in headers and "Content-Type" not in self.headers:
                 headers["Content-Type"] = "application/json"
+
             var json: String
             try:
-                json = emberjson.to_json(rebind[downcast[D, Deinitable]](data))
+                json = emberjson.to_json(data)
             except e:
                 raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
 

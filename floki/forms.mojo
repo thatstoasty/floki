@@ -1,10 +1,10 @@
 """The `FormData` type used to represent `application/x-www-form-urlencoded` request bodies."""
 from floki.data import Payload, RequestBody, RequestData
-from floki.encoding import urlencode
+from floki.encoding import url_encode
 
 
 @fieldwise_init
-struct FormData(Movable, Payload):
+struct FormData(Payload):
     """Represents `application/x-www-form-urlencoded` form data for a request body.
 
     Wrapping a `Dict[String, String]` in `FormData` (rather than accepting a bare
@@ -21,7 +21,7 @@ struct FormData(Movable, Payload):
         Returns:
             The encoded form body, e.g. `key1=value1&key2=value2`.
         """
-        return urlencode(self.fields)
+        return url_encode(self.fields)
 
     def content_type(self) -> Optional[StaticString]:
         """Returns the media type of form data.

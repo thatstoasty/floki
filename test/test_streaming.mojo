@@ -1,4 +1,6 @@
 """Streaming responses. Most tests use `streaming_server.py`, which `main` starts."""
+from floki.callbacks import FileUpload
+from floki.data import RequestData
 from floki.errors import RequestError
 from floki.events import ServerSentEvent, _EventParser, _LineBuffer
 from floki.forms import FormData
@@ -463,6 +465,27 @@ def test_stream_a_file() raises -> None:
         var response = session.stream(_url("/flaky"), data=f)
         assert_equal(response.status, Status.OK)
         assert_equal(_text(response), String(content[byte=5:]))
+
+
+def test_stream_request_data() raises -> None:
+    var session = Session()
+    var text = String("raw")
+    var response = session.stream(
+        _url("/echo"), data=RequestData(text.as_bytes()), headers={"Content-Type": "text/plain"}
+    )
+    assert_equal(_text(response), "POST text/plain raw")
+    # The stream sends a duplicate of the upload, which starts from the body's beginning.
+    var content: String
+    var upload: FileUpload
+    with open("test/data/file.json", "r") as f:
+        content = f.read()
+        _ = f.seek(0)
+        upload = FileUpload(f)
+    response = session.stream(
+        _url("/echo"), data=RequestData(Pointer(to=upload)), headers={"Content-Type": "text/plain"}
+    )
+    _ = upload^
+    assert_equal(_text(response), "POST text/plain " + content)
 
 
 def test_file_may_be_closed_while_it_is_sent() raises -> None:

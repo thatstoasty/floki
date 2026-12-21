@@ -100,7 +100,7 @@ def read_callback(
     return 0
 
 
-struct FileUpload(Movable):
+struct FileUpload:
     """A file being sent as a request body, which can be rewound to send it again.
 
     This has its own descriptor for the file, so the caller may close theirs while it is being sent.
@@ -143,6 +143,19 @@ struct FileUpload(Movable):
         # SAFETY: a `FileDescriptor` consists of nothing but the number, as checked above.
         return Pointer(to=self._fd).unsafe_bitcast[c_int]()[]
 
+    def __init__(out self, *, duplicate: Self) raises:
+        """Constructs an upload of the same body, with a descriptor of its own, that starts again from its beginning.
+
+        Args:
+            duplicate: The upload to duplicate.
+
+        Raises:
+            Error: If too many files are open.
+        """
+        self._fd = FileDescriptor(copy_borrowed=BorrowedFileDescriptor(duplicate._fd))
+        self._start = duplicate._start
+        self._position = 0
+
     def seek(mut self, offset: Int) -> Bool:
         """Moves to a position in the body, so the next read continues from there.
 
@@ -154,6 +167,7 @@ struct FileUpload(Movable):
         """
         if not self._start:
             return False
+
         self._position = offset
         return True
 
@@ -175,8 +189,10 @@ struct FileUpload(Movable):
                 count = external_call["pread", Int](fd, buffer, size, curl_off_t(start + self._position))
             else:
                 count = external_call["read", Int](fd, buffer, size)
+
             if count < 0 and get_errno() == ErrNo.EINTR:
                 continue
+
             self._position += max(count, 0)
             return count
 
@@ -198,6 +214,7 @@ def fd_seek_callback(
     """
     guard case .some(user_ptr) = userdata else:
         return c_int(CURL_SEEKFUNC_CANTSEEK)
+
     var moved = user_ptr.unsafe_bitcast[FileUpload]()[].seek(Int(offset))
     return c_int(CURL_SEEKFUNC_OK) if moved else c_int(CURL_SEEKFUNC_CANTSEEK)
 
@@ -221,6 +238,7 @@ def fd_read_callback(
     """
     guard case .some(user_ptr) = userdata else:
         return CURL_READFUNC_ABORT
+
     var upload = user_ptr.unsafe_bitcast[FileUpload]()
     var buffer_size = size * nmemb  # Max bytes we can write to ptr
 
@@ -232,6 +250,7 @@ def fd_read_callback(
     if count < 0:
         print(t"fd_read_callback: Error reading from file descriptor. Errno: {get_errno()}", file=stderr)
         return CURL_READFUNC_ABORT
+
     return c_size_t(count)
 
 
@@ -273,13 +292,13 @@ struct IdleTimer(Movable):
         self.handle = handle
         self.limit = Int(limit * 1e9)
         self.moved = 0
-        self.last_activity = Int(perf_counter_ns())
+        self.last_activity = perf_counter_ns()
         self.expired = False
 
     def restart(mut self):
         """Starts over, before a transfer starts or is tried again."""
         self.moved = 0
-        self.last_activity = Int(perf_counter_ns())
+        self.last_activity = perf_counter_ns()
         self.expired = False
 
 
@@ -306,8 +325,9 @@ def idle_callback(
     """
     guard case .some(user_ptr) = userdata else:
         return 0
+
     ref timer = user_ptr.unsafe_bitcast[IdleTimer]()[]
-    var now = Int(perf_counter_ns())
+    var now = perf_counter_ns()
     var moved = downloaded + uploaded
     # Connecting has a limit of its own.
     if moved != timer.moved or not is_connected(timer.handle):
@@ -316,4 +336,5 @@ def idle_callback(
     elif now - timer.last_activity > timer.limit:
         timer.expired = True
         return 1
+
     return 0

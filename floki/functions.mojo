@@ -118,7 +118,7 @@ def post[
 
 
 def post[
-    D: AnyType, A: Auth = NoAuth, //
+    D: Deinitable, A: Auth = NoAuth, //
 ](
     var url: String,
     data: D,
@@ -132,7 +132,7 @@ def post[
 ) raises RequestError -> Response:
     """Sends a POST request with a body to the specified URL.
 
-    `data` is sent as by `Session.post`: a `Span[Byte]` as it is, a `FormData` as encoded form fields, a `FileHandle`
+    `data` is sent as by `Session.post`: a `String`, `StringSpan` or `Span[Byte]` as it is, a `FormData` as encoded form fields, a `FileHandle`
     as the file's contents, any other `Payload` as what it produces, and anything else as JSON.
 
     Parameters:
@@ -234,7 +234,7 @@ def query[
 
 
 def query[
-    D: AnyType, A: Auth = NoAuth, //
+    D: Deinitable, A: Auth = NoAuth, //
 ](
     var url: String,
     data: D,
@@ -248,7 +248,7 @@ def query[
 ) raises RequestError -> Response:
     """Sends a QUERY request with a body to the specified URL.
 
-    `data` is sent as by `Session.query`: a `Span[Byte]` as it is, a `FormData` as encoded form fields, a `FileHandle`
+    `data` is sent as by `Session.query`: a `String`, `StringSpan` or `Span[Byte]` as it is, a `FormData` as encoded form fields, a `FileHandle`
     as the file's contents, any other `Payload` as what it produces, and anything else as JSON.
 
     Parameters:
@@ -347,7 +347,7 @@ def put[
 
 
 def put[
-    D: AnyType, A: Auth = NoAuth, //
+    D: Deinitable, A: Auth = NoAuth, //
 ](
     var url: String,
     data: D,
@@ -361,7 +361,7 @@ def put[
 ) raises RequestError -> Response:
     """Sends a PUT request with a body to the specified URL.
 
-    `data` is sent as by `Session.put`: a `Span[Byte]` as it is, a `FormData` as encoded form fields, a `FileHandle`
+    `data` is sent as by `Session.put`: a `String`, `StringSpan` or `Span[Byte]` as it is, a `FormData` as encoded form fields, a `FileHandle`
     as the file's contents, any other `Payload` as what it produces, and anything else as JSON.
 
     Parameters:
@@ -510,7 +510,7 @@ def patch[
 
 
 def patch[
-    D: AnyType, A: Auth = NoAuth, //
+    D: Deinitable, A: Auth = NoAuth, //
 ](
     var url: String,
     data: D,
@@ -524,7 +524,7 @@ def patch[
 ) raises RequestError -> Response:
     """Sends a PATCH request with a body to the specified URL.
 
-    `data` is sent as by `Session.patch`: a `Span[Byte]` as it is, a `FormData` as encoded form fields, a `FileHandle`
+    `data` is sent as by `Session.patch`: a `String`, `StringSpan` or `Span[Byte]` as it is, a `FormData` as encoded form fields, a `FileHandle`
     as the file's contents, any other `Payload` as what it produces, and anything else as JSON.
 
     Parameters:

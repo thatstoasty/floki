@@ -29,7 +29,7 @@ comptime _SNIPPET_NANOSECONDS = 1_000_000_000
 """How long `raise_for_status` waits for that, in total."""
 
 
-struct _ResponseHandler(Movable, TransferHandler):
+struct _ResponseHandler(TransferHandler):
     """Collects what libcurl receives until the next read, and notices when the final headers are in."""
 
     comptime wants_header = True
@@ -77,6 +77,7 @@ struct _ResponseHandler(Movable, TransferHandler):
         self.last_activity = Int(perf_counter_ns())
         if self.headers_complete:
             return  # Trailers, which follow the body.
+
         var text = String(from_utf8_lossy=line)
         if text.startswith("HTTP/"):
             # Each response starts over: there can be several, such as `100 Continue` or a redirect.
@@ -97,7 +98,7 @@ struct _ResponseHandler(Movable, TransferHandler):
             self.last_activity = Int(perf_counter_ns())
 
 
-struct _Transfer(Movable):
+struct _Transfer:
     """One running request. Data only moves during calls to it, so an unread body stays on the server."""
 
     var multi: Multi[_ResponseHandler]
@@ -128,6 +129,7 @@ struct _Transfer(Movable):
         else:
             var cancelled = self.multi.cancel(self.id)
             easy, handler = cancelled.take().into_parts()
+
         handler.restart()
         self.failure = None
         self.id = self.multi.add(easy^, handler^)
@@ -137,6 +139,7 @@ struct _Transfer(Movable):
         if self.finished:
             # SAFETY: the handler is part of this value either way, and the caller borrows all of it.
             return Pointer(to=self.finished.value().handler).unsafe_origin_cast[origin_of(self)]()[]
+
         return self.multi.handler(self.id).value()[]
 
     def ended(self) -> Bool:
@@ -157,6 +160,7 @@ struct _Transfer(Movable):
         """Returns how the transfer ended, or `OK` if it is still running."""
         if case .some(code) = self.failure:
             return code
+
         if self.finished:
             if case .some(error) = self.finished.value().error:
                 match error:
@@ -164,6 +168,7 @@ struct _Transfer(Movable):
                         return e.code
                     case .callback(_):
                         return Result.WRITE_ERROR
+
         return Result.OK
 
     def step(mut self, idle_timeout: Optional[Float64], deadline: Optional[Int]) raises:
@@ -177,10 +182,10 @@ struct _Transfer(Movable):
         """
         if self.ended():
             return
-        if self._advance():
+        elif self._advance():
             return
 
-        var now = Int(perf_counter_ns())
+        var now = perf_counter_ns()
         var wait = _MAX_POLL_MS
         if case .some(seconds) = idle_timeout:
             var remaining = self.handler().last_activity + Int(seconds * 1e9) - now
@@ -192,8 +197,10 @@ struct _Transfer(Movable):
                 self.handler().last_activity = now
                 remaining = Int(seconds * 1e9)
             wait = min(wait, remaining // 1_000_000 + 1)
+
         if case .some(time) = deadline:
             wait = min(wait, max(time - now, 0) // 1_000_000 + 1)
+
         _ = self.multi.poll(wait)
         _ = self._advance()
 
@@ -205,6 +212,7 @@ struct _Transfer(Movable):
         if next:
             self.finished = next.take()
             return True
+
         return len(self.handler().received) > 0 or self.handler().headers_complete != had_headers
 
     def time_out(mut self):
@@ -232,8 +240,10 @@ def _info_text(handle: CURL, info: Info) -> String:
     var text: Optional[MutPointer[c_char, MutUntrackedOrigin]] = None
     if curl_easy_getinfo(handle, info.value, Pointer(to=text)) != 0:
         return ""
+
     guard case .some(pointer) = text else:
         return ""
+
     return String(unsafe_from_utf8_ptr=pointer)
 
 
@@ -255,7 +265,7 @@ def _cookies(handle: CURL) raises -> CookieJar:
     return CookieJar(list^)
 
 
-struct StreamingResponse(Boolable, Movable):
+struct StreamingResponse(Boolable):
     """An HTTP response whose body is read while it arrives, as returned by `Session.stream`.
 
     The status and headers are there from the start. The body is not: read it with one of `next_chunk`,
@@ -373,6 +383,7 @@ struct StreamingResponse(Boolable, Movable):
         """
         if self.is_success():
             return
+
         var deadline = Int(perf_counter_ns()) + _SNIPPET_NANOSECONDS
         try:
             while (
@@ -381,6 +392,7 @@ struct StreamingResponse(Boolable, Movable):
                 self._receive(deadline)
         except:
             pass  # The status matters more than why its body could not be read.
+
         raise HTTPError(status=self.status, url=self.url, body=_error_snippet(self._buffer.as_bytes()))
 
     def next_chunk(mut self) raises RequestError -> Optional[List[Byte]]:
@@ -411,8 +423,9 @@ struct StreamingResponse(Boolable, Movable):
             var chunk = self._buffer.take()
             if chunk:
                 return chunk^
-            if self._at_end():
+            elif self._at_end():
                 return None
+
             self._receive()
 
     def next_line(mut self) raises RequestError -> Optional[String]:
@@ -442,8 +455,9 @@ struct StreamingResponse(Boolable, Movable):
         while True:
             if case .some(line) = self._buffer.next_line():
                 return line
-            if self._at_end():
+            elif self._at_end():
                 return self._buffer.take_last_line()
+
             self._receive()
 
     def next_event(mut self) raises RequestError -> Optional[ServerSentEvent]:
@@ -476,6 +490,7 @@ struct StreamingResponse(Boolable, Movable):
         while case .some(line) = self.next_line():
             if case .some(event) = self._events.feed(line):
                 return event.copy()
+
         return None
 
     def chunks(mut self) -> ChunkIterator[origin_of(self)]:
@@ -580,6 +595,7 @@ struct StreamingResponse(Boolable, Movable):
         var data = List[Byte]()
         while case .some(chunk) = self.next_chunk():
             data.extend(Span(chunk))
+
         return Body(data^)
 
     def write_to(mut self, path: Path) raises RequestError -> Int:
@@ -614,6 +630,7 @@ struct StreamingResponse(Boolable, Movable):
             file = open(path, "w")
         except e:
             raise RequestError(e)
+
         var written = 0
         while case .some(chunk) = self.next_chunk():
             try:
@@ -622,6 +639,7 @@ struct StreamingResponse(Boolable, Movable):
             except e:
                 raise RequestError(e)
             written += len(chunk)
+
         try:
             file^.close()
         except e:
@@ -636,9 +654,11 @@ struct StreamingResponse(Boolable, Movable):
         """Returns whether the whole body was received, or raises if the transfer failed."""
         if not self._transfer.drained():
             return False
+
         var result = self._transfer.result()
         if result != Result.OK:
             raise RequestError(result)
+
         return True
 
     def _receive(mut self, deadline: Optional[Int] = None) raises RequestError:

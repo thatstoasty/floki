@@ -1,12 +1,10 @@
 """Request bodies, as either bytes or a file: `RequestData` borrows one, `RequestBody` owns one, and `Payload` is what
 can be turned into either."""
 from floki.callbacks import FileUpload
-from emberjson import Object
-import emberjson
 from std.memory import OwnedPointer
 
 
-union RequestData[origin: ImmOrigin](ImplicitlyCopyable):
+union RequestData[origin: ImmOrigin](ImplicitlyCopyable, Payload):
     """A borrowed request body: either a span of bytes or a file to read from.
 
     Parameters:
@@ -67,8 +65,53 @@ union RequestData[origin: ImmOrigin](ImplicitlyCopyable):
                 # SAFETY: only libcurl's callbacks use the upload too, and none runs between two transfers.
                 return upload.unsafe_mut_cast[True]()[].seek(0)
 
+    def content_type(self) -> Optional[StaticString]:
+        """Returns the `Content-Type` to send, unless the request sets one.
 
-union RequestBody(Movable):
+        Returns:
+            The media type, or `None` to send none.
+        """
+        return None
+
+    def owned_body(self) raises -> RequestBody:
+        """Copies the bytes, or duplicates the file so the copy can be sent on its own.
+
+        Returns:
+            The body.
+
+        Raises:
+            Error: If the file cannot be duplicated.
+        """
+        match self:
+            case .bytes(data):
+                return RequestBody(List[Byte](data))
+            case .file(upload):
+                return RequestBody(FileUpload(duplicate=upload[]))
+
+    def borrowed_body[
+        value_origin: ImmOrigin, //
+    ](ref[value_origin] self, mut storage: RequestBody) raises -> RequestData[
+        ImmOrigin(origin_of(value_origin, storage))
+    ]:
+        """Returns this body as it is.
+
+        Parameters:
+            value_origin: The origin of this value.
+
+        Args:
+            storage: Not used.
+
+        Returns:
+            The body.
+
+        Raises:
+            Error: Never.
+        """
+        # SAFETY: what this borrows outlives this value, as a span's bytes outlive the span.
+        return self.unsafe_origin_cast[ImmOrigin(origin_of(value_origin, storage))]()
+
+
+union RequestBody:
     """An owned request body, for a request that goes on after the call that started it.
 
     The contents stay at the same address when this moves, so libcurl can keep pointing at them.
@@ -207,6 +250,94 @@ __extension Span(Payload):
         return RequestData(bytes.unsafe_origin_cast[ImmOrigin(origin_of(value_origin, storage))]())
 
 
+__extension String(Payload):
+    def content_type(self) -> Optional[StaticString]:
+        """Returns no media type: the request's headers say what the text is.
+
+        Returns:
+            `None`.
+        """
+        return None
+
+    def owned_body(self) raises -> RequestBody:
+        """Copies the string's bytes.
+
+        Returns:
+            The body.
+
+        Raises:
+            Error: Never.
+        """
+        return RequestBody(List[Byte](self.as_bytes()))
+
+    def borrowed_body[
+        value_origin: ImmOrigin, //
+    ](ref[value_origin] self, mut storage: RequestBody) raises -> RequestData[
+        ImmOrigin(origin_of(value_origin, storage))
+    ]:
+        """Borrows the string's bytes, which are sent as they are.
+
+        Parameters:
+            value_origin: The origin of the string.
+
+        Args:
+            storage: Not used.
+
+        Returns:
+            The body.
+
+        Raises:
+            Error: Never.
+        """
+        var bytes = self.as_bytes()
+        # SAFETY: only widens the origin from the string's bytes to the string and `storage`.
+        return RequestData(bytes.unsafe_origin_cast[ImmOrigin(origin_of(value_origin, storage))]())
+
+
+__extension StringSpan(Payload):
+    def content_type(self) -> Optional[StaticString]:
+        """Returns no media type: the request's headers say what the text is.
+
+        Returns:
+            `None`.
+        """
+        return None
+
+    def owned_body(self) raises -> RequestBody:
+        """Copies the text's bytes.
+
+        Returns:
+            The body.
+
+        Raises:
+            Error: Never.
+        """
+        return RequestBody(List[Byte](self.as_bytes()))
+
+    def borrowed_body[
+        value_origin: ImmOrigin, //
+    ](ref[value_origin] self, mut storage: RequestBody) raises -> RequestData[
+        ImmOrigin(origin_of(value_origin, storage))
+    ]:
+        """Borrows the text's bytes, which are sent as they are.
+
+        Parameters:
+            value_origin: The origin of the span value.
+
+        Args:
+            storage: Not used.
+
+        Returns:
+            The body.
+
+        Raises:
+            Error: Never.
+        """
+        var bytes: Span[Byte, ImmOrigin(Self.origin)] = self.as_bytes()
+        # SAFETY: the bytes outlive the span that points at them.
+        return RequestData(bytes.unsafe_origin_cast[ImmOrigin(origin_of(value_origin, storage))]())
+
+
 __extension FileHandle(Payload):
     def content_type(self) -> Optional[StaticString]:
         """Returns no media type: the request's headers say what the bytes are.
@@ -245,56 +376,6 @@ __extension FileHandle(Payload):
 
         Raises:
             Error: If the body cannot be produced.
-        """
-        storage = self.owned_body()
-        # SAFETY: the body is kept in `storage`, which the returned origin includes.
-        return storage.view().unsafe_origin_cast[ImmOrigin(origin_of(value_origin, storage))]()
-
-
-__extension Object(Payload):
-    def content_type(self) -> Optional[StaticString]:
-        """Returns the media type of JSON.
-
-        Returns:
-            `application/json`.
-        """
-        return StaticString("application/json")
-
-    def owned_body(self) raises -> RequestBody:
-        """Serializes the object to JSON.
-
-        Returns:
-            The serialized object.
-
-        Raises:
-            Error: If the object cannot be serialized.
-        """
-        var json: String
-        try:
-            json = emberjson.to_json(self)
-        except e:
-            raise Error(t"Failed to serialize data to JSON: {e}")
-
-        return RequestBody(List[Byte](json.as_bytes()))
-
-    def borrowed_body[
-        value_origin: ImmOrigin, //
-    ](ref[value_origin] self, mut storage: RequestBody) raises -> RequestData[
-        ImmOrigin(origin_of(value_origin, storage))
-    ]:
-        """Serializes the object to JSON, and keeps it in `storage`.
-
-        Parameters:
-            value_origin: The origin of this value.
-
-        Args:
-            storage: Where to keep the serialized object.
-
-        Returns:
-            The serialized object, borrowed from `storage`.
-
-        Raises:
-            Error: If the object cannot be serialized.
         """
         storage = self.owned_body()
         # SAFETY: the body is kept in `storage`, which the returned origin includes.

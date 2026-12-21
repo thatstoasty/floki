@@ -62,7 +62,7 @@ def _error_snippet(body: Span[Byte, _]) -> String:
 
 
 @fieldwise_init
-struct HTTPError(Movable, Writable):
+struct HTTPError(Writable):
     """An error that is raised when an HTTP response indicates a failure (i.e., a non-2xx status code)."""
 
     var status: Status
@@ -94,7 +94,7 @@ struct HTTPError(Movable, Writable):
 
 
 @fieldwise_init
-struct Response(Boolable, Movable, Writable):
+struct Response(Boolable, Writable):
     """Represents an HTTP response received from the server."""
 
     var headers: Headers
@@ -117,7 +117,7 @@ struct Response(Boolable, Movable, Writable):
         status: Status,
         protocol: Protocol,
         var headers: Headers = Headers(),
-        var url: String = String(""),
+        var url: String = "",
     ) raises:
         """Constructs an Response from its component parts.
 

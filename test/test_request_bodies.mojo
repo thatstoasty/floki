@@ -100,6 +100,53 @@ def test_patch_empty_body() raises -> None:
     assert_equal(_echoed_header(response, "Content-Length"), "0")
 
 
+def test_post_string_sends_its_bytes() raises -> None:
+    # A String used to be serialized to JSON, quotes and all.
+    var body = "<a>b</a>"
+    var session = Session()
+    var response = session.post(ECHO, data=body, headers={"Content-Type": "application/xml"})
+    assert_equal(response.status, Status.OK)
+    assert_equal(_echoed_header(response, "Content-Type"), "application/xml")
+    assert_equal(_echoed_header(response, "Content-Length"), String(body.byte_length()))
+    response = floki.put(ECHO, data=body)
+    assert_equal(_echoed_header(response, "Content-Length"), String(body.byte_length()))
+
+
+def test_post_string_span_sends_its_bytes() raises -> None:
+    var body = "<a>b</a>"
+    var session = Session()
+    var response = session.post(ECHO, data=StringSpan(body))
+    assert_equal(response.status, Status.OK)
+    assert_equal(_echoed_header(response, "Content-Length"), String(body.byte_length()))
+    # Slices and static strings are string spans too.
+    response = session.post(ECHO, data=body[byte=0:3])
+    assert_equal(_echoed_header(response, "Content-Length"), "3")
+    response = floki.patch(ECHO, data=StaticString("abcd"))
+    assert_equal(_echoed_header(response, "Content-Length"), "4")
+
+
+def test_post_static_string_sends_its_bytes() raises -> None:
+    comptime body = "<a>b</a>"
+    var session = Session()
+    var response = session.post(ECHO, data=body)
+    assert_equal(response.status, Status.OK)
+    assert_equal(_echoed_header(response, "Content-Length"), String(body.byte_length()))
+    # Slices and static strings are string spans too.
+    response = session.post(ECHO, data=body[byte=0:3])
+    assert_equal(_echoed_header(response, "Content-Length"), "3")
+    response = floki.patch(ECHO, data=StaticString("abcd"))
+    assert_equal(_echoed_header(response, "Content-Length"), "4")
+
+
+def test_send_takes_any_payload() raises -> None:
+    var session = Session()
+    var response = session.send[.put](ECHO, {}, String("hello"))
+    assert_equal(response.status, Status.OK)
+    assert_equal(_echoed_header(response, "Content-Length"), "5")
+    response = session.send[.post](ECHO, {}, FormData({"a": "b"}))
+    assert_equal(_echoed_header(response, "Content-Type"), "application/x-www-form-urlencoded")
+
+
 def test_put_form_data() raises -> None:
     # PUT and PATCH had no form data overload before they took any payload.
     var session = Session()

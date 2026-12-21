@@ -48,6 +48,7 @@ struct _LineBuffer(Movable, Sized):
         """Adds received data."""
         if not data:
             return
+
         if len(self) == 0:
             self._data = data^
             self._start = 0
@@ -59,7 +60,8 @@ struct _LineBuffer(Movable, Sized):
                 self._data = rest^
                 self._scanned -= self._start
                 self._start = 0
-            self._data.extend(Span(data))
+            self._data.extend(data^)
+
         if self._skip_line_feed:
             self._skip_line_feed = False
             if self._data[self._start] == _LF:
@@ -74,6 +76,7 @@ struct _LineBuffer(Movable, Sized):
         else:
             data.extend(self.as_bytes())
             self._data.clear()
+
         self._start = 0
         self._scanned = 0
         return data^
@@ -83,10 +86,12 @@ struct _LineBuffer(Movable, Sized):
         var end = self._scanned
         while end < len(self._data) and self._data[end] != _LF and self._data[end] != _CR:
             end += 1
+
         if end == len(self._data):
             self._scanned = end
             return None
-        var line = String(from_utf8_lossy=Span(self._data)[self._start : end])
+
+        var line = String(from_utf8_lossy=self._data[self._start : end])
         self._start = end + 1
         if self._data[end] == _CR:
             # Return the line now rather than wait to see whether a line feed follows.
@@ -94,6 +99,7 @@ struct _LineBuffer(Movable, Sized):
                 self._skip_line_feed = True
             elif self._data[self._start] == _LF:
                 self._start += 1
+
         self._scanned = self._start
         return line^
 
@@ -101,10 +107,11 @@ struct _LineBuffer(Movable, Sized):
         """Returns what follows the last line ending, or `None` if nothing does."""
         if len(self) == 0:
             return None
+
         return String(from_utf8_lossy=self.take())
 
 
-struct _EventParser(Movable):
+struct _EventParser(Defaultable):
     """Puts events together from lines, as the HTML standard describes."""
 
     var _event: String
@@ -156,6 +163,7 @@ struct _EventParser(Movable):
                 except:
                     pass  # Too large to mean anything.
         # Anything else is unknown, or a comment, whose name is empty.
+
         return None
 
     def _finish(mut self) -> Optional[ServerSentEvent]:
@@ -163,19 +171,26 @@ struct _EventParser(Movable):
         var event: Optional[ServerSentEvent] = None
         if self._has_data:
             event = ServerSentEvent(
-                event=self._event if self._event else "message", data=self._data, id=self._id, retry=self._retry
+                event=self._event if self._event else "message",
+                data=self._data,
+                id=self._id,
+                retry=self._retry
             )
             self._retry = None
+
         # `retry` applies to the whole stream, so without data it is kept for the next event.
         self._event = ""
         self._data = ""
         self._has_data = False
         return event^
 
+comptime _0 = Byte(48)
+comptime _9 = Byte(57)
+
 
 def _all_digits(text: StringSpan) -> Bool:
     """Returns whether the text has only ASCII digits."""
     for b in text.as_bytes():
-        if b < 48 or b > 57:
+        if b < _0 or b > _9:
             return False
     return True
