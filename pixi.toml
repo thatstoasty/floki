@@ -36,13 +36,13 @@ backend = { name = "pixi-build-mojo", version = "0.*" }
 mojo = ">=1.3.0,<1.4.0"
 emberjson = { git = "https://github.com/thatstoasty/EmberJson.git", branch = "1.3.0" }
 mojo-curl = { git = "https://github.com/thatstoasty/mojo-curl.git", tag = "v0.7.0" }
-mojo_datetime = { git = "https://github.com/thatstoasty/mojo_datetime.git", rev = "1.3.0" }
+mojo_datetime = { git = "https://github.com/thatstoasty/mojo_datetime.git", branch = "1.3.0" }
 
 [package.build-dependencies]
 mojo-compiler = ">=1.3.0,<1.4.0"
 emberjson = { git = "https://github.com/thatstoasty/EmberJson.git", branch = "1.3.0" }
 mojo-curl = { git = "https://github.com/thatstoasty/mojo-curl.git", tag = "v0.7.0" }
-mojo_datetime = { git = "https://github.com/thatstoasty/mojo_datetime.git", rev = "1.3.0" }
+mojo_datetime = { git = "https://github.com/thatstoasty/mojo_datetime.git", branch = "1.3.0" }
 
 [package.host-dependencies]
 mojo-compiler = ">=1.3.0,<1.4.0"
@@ -51,7 +51,7 @@ mojo-compiler = ">=1.3.0,<1.4.0"
 mojo-compiler = ">=1.3.0,<1.4.0"
 emberjson = { git = "https://github.com/thatstoasty/EmberJson.git", branch = "1.3.0" }
 mojo-curl = { git = "https://github.com/thatstoasty/mojo-curl.git", tag = "v0.7.0" }
-mojo_datetime = { git = "https://github.com/thatstoasty/mojo_datetime.git", rev = "1.3.0" }
+mojo_datetime = { git = "https://github.com/thatstoasty/mojo_datetime.git", branch = "1.3.0" }
 
 [feature.lint.dependencies]
 isort = ">=8.0.1,<9"
