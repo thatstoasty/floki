@@ -1,4 +1,5 @@
-from floki.data import RequestData
+from floki.data import Payload, RequestBody, RequestData
+from floki.forms import FormData
 from floki.http import RequestMethod, Status
 from floki.session import Session
 from std.testing import TestSuite, assert_equal, assert_false
@@ -97,6 +98,47 @@ def test_patch_empty_body() raises -> None:
     var response = session.patch(ECHO, data=Span(empty))
     assert_equal(response.status, Status.OK)
     assert_equal(_echoed_header(response, "Content-Length"), "0")
+
+
+def test_put_form_data() raises -> None:
+    # PUT and PATCH had no form data overload before they took any payload.
+    var session = Session()
+    var response = session.put(ECHO, data=FormData({"a": "b c"}))
+    assert_equal(response.status, Status.OK)
+    assert_equal(_echoed_header(response, "Content-Type"), "application/x-www-form-urlencoded")
+    assert_equal(_echoed_header(response, "Content-Length"), "5")
+
+
+@fieldwise_init
+struct _Lines(Payload):
+    """A payload defined outside floki."""
+
+    var lines: List[String]
+
+    def content_type(self) -> Optional[StaticString]:
+        return StaticString("text/plain")
+
+    def owned_body(self) raises -> RequestBody:
+        return RequestBody(List[Byte](String("\n").join(self.lines).as_bytes()))
+
+    def borrowed_body[
+        value_origin: ImmOrigin, //
+    ](ref[value_origin] self, mut storage: RequestBody) raises -> RequestData[
+        ImmOrigin(origin_of(value_origin, storage))
+    ]:
+        storage = self.owned_body()
+        return storage.view().unsafe_origin_cast[ImmOrigin(origin_of(value_origin, storage))]()
+
+
+def test_post_a_payload_of_its_own() raises -> None:
+    var session = Session()
+    var response = session.post(ECHO, data=_Lines(["a", "bc"]))
+    assert_equal(response.status, Status.OK)
+    assert_equal(_echoed_header(response, "Content-Type"), "text/plain")
+    assert_equal(_echoed_header(response, "Content-Length"), "4")
+    # A content type set on the request wins.
+    response = session.post(ECHO, data=_Lines(["a"]), headers={"Content-Type": "text/csv"})
+    assert_equal(_echoed_header(response, "Content-Type"), "text/csv")
 
 
 def test_dot_segments_are_collapsed_by_default() raises -> None:

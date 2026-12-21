@@ -3,7 +3,6 @@ import emberjson
 from floki.auth import Auth, NoAuth
 from floki.body import Body
 from floki.errors import RequestError
-from floki.forms import FormData
 from floki.headers import Headers
 from floki.http import RequestMethod
 from floki.proxy import Proxy
@@ -119,10 +118,10 @@ def post[
 
 
 def post[
-    A: Auth = NoAuth, //
+    D: AnyType, A: Auth = NoAuth, //
 ](
     var url: String,
-    data: FormData,
+    data: D,
     var headers: Headers = Headers(),
     var timeout: Timeout = Timeout(),
     var retry: Optional[Retry] = None,
@@ -131,14 +130,18 @@ def post[
     query_parameters: Dict[String, String] = {},
     auth: Optional[A] = None,
 ) raises RequestError -> Response:
-    """Sends a POST request with `application/x-www-form-urlencoded` data to the specified URL.
+    """Sends a POST request with a body to the specified URL.
+
+    `data` is sent as by `Session.post`: a `Span[Byte]` as it is, a `FormData` as encoded form fields, a `FileHandle`
+    as the file's contents, any other `Payload` as what it produces, and anything else as JSON.
 
     Parameters:
+        D: The type of `data`.
         A: The concrete `Auth` scheme type, inferred from `auth`.
 
     Args:
         url: The URL to which the request is sent.
-        data: The form fields to include in the body of the POST request.
+        data: The body of the request.
         headers: HTTP headers to include in the request.
         timeout: An optional timeout in seconds for the request.
         retry: An optional retry policy for the request.
@@ -151,184 +154,17 @@ def post[
         The received response as an `Response` object.
 
     Raises:
-        RequestError: If the request fails.
-
-    #### Examples:
-    ```mojo
-    import floki
-    from floki.forms import FormData
-
-    def main() raises:
-        var r = floki.post("https://httpbin.org/post", data=FormData({"key": "value"}))
-    ```
-    """
-    var session = Session(timeout=timeout^, retry=retry^, proxy=proxy^, tls=tls^)
-    return session.post(
-        url=url,
-        headers=headers^,
-        query_parameters=query_parameters,
-        data=data,
-        auth=auth,
-    )
-
-
-def post[
-    T: Deinitable, A: Auth = NoAuth, //
-](
-    var url: String,
-    data: T,
-    var headers: Headers = Headers(),
-    var timeout: Timeout = Timeout(),
-    var retry: Optional[Retry] = None,
-    var proxy: Optional[Proxy] = None,
-    var tls: Optional[TLS] = None,
-    query_parameters: Dict[String, String] = {},
-    auth: Optional[A] = None,
-) raises RequestError -> Response:
-    """Sends a POST request to the specified URL.
-
-    Parameters:
-        T: The type of the data to serialize into the request body.
-        A: The concrete `Auth` scheme type, inferred from `auth`.
-
-    Args:
-        url: The URL to which the request is sent.
-        data: The data to include in the body of the POST request.
-        headers: HTTP headers to include in the request.
-        timeout: An optional timeout in seconds for the request.
-        retry: An optional retry policy for the request.
-        proxy: An optional proxy configuration for the request.
-        tls: TLS verification settings for the request, or `None` for the defaults.
-        query_parameters: Query parameters to include in the request URL.
-        auth: An optional authentication scheme to apply to the request.
-
-    Returns:
-        The received response as an `Response` object.
-
-    Raises:
-        RequestError: If the data cannot be serialized to JSON or if the request fails.
-
-    #### Examples:
-    ```mojo
-    from floki.session import Session
-
-    @fieldwise_init
-    struct Point(Deinitable):
-        var x: Int
-        var y: Int
-
-    def main() raises:
-        var session = Session()
-        var r = session.post("https://httpbin.org/post", data=Point(0, 1))
-    ```
-    """
-    var session = Session(timeout=timeout^, retry=retry^, proxy=proxy^, tls=tls^)
-    return session.post(
-        url=url,
-        headers=headers^,
-        query_parameters=query_parameters,
-        data=data,
-        auth=auth,
-    )
-
-
-def post[
-    mut: Bool, origin: Origin[mut=mut], A: Auth = NoAuth, //
-](
-    var url: String,
-    data: Span[Byte, origin],
-    var headers: Headers = Headers(),
-    var timeout: Timeout = Timeout(),
-    var retry: Optional[Retry] = None,
-    var proxy: Optional[Proxy] = None,
-    var tls: Optional[TLS] = None,
-    query_parameters: Dict[String, String] = {},
-    auth: Optional[A] = None,
-) raises RequestError -> Response:
-    """Sends a POST request to the specified URL.
-
-    Parameters:
-        mut: Whether the data span is mutable.
-        origin: The origin of the data span.
-        A: The concrete `Auth` scheme type, inferred from `auth`.
-
-    Args:
-        url: The URL to which the request is sent.
-        data: The data to include in the body of the POST request.
-        headers: HTTP headers to include in the request.
-        timeout: An optional timeout in seconds for the request.
-        retry: An optional retry policy for the request.
-        proxy: An optional proxy configuration for the request.
-        tls: TLS verification settings for the request, or `None` for the defaults.
-        query_parameters: Query parameters to include in the request URL.
-        auth: An optional authentication scheme to apply to the request.
-
-    Returns:
-        The received response as an `Response` object.
-
-    Raises:
-        RequestError: If the data cannot be sent as bytes.
+        RequestError: If the body cannot be produced, or the request fails.
 
     #### Examples:
     ```mojo
     import floki
 
     def main() raises:
-        var r = floki.post("https://httpbin.org/post", data="hello".as_bytes())
-    ```
-    """
-    var session = Session(timeout=timeout^, retry=retry^, proxy=proxy^, tls=tls^)
-    return session.post(
-        url=url,
-        headers=headers^,
-        query_parameters=query_parameters,
-        data=data,
-        auth=auth,
-    )
-
-
-def post[
-    A: Auth = NoAuth, //
-](
-    var url: String,
-    data: FileHandle,
-    var headers: Headers = Headers(),
-    var timeout: Timeout = Timeout(),
-    var retry: Optional[Retry] = None,
-    var proxy: Optional[Proxy] = None,
-    var tls: Optional[TLS] = None,
-    query_parameters: Dict[String, String] = {},
-    auth: Optional[A] = None,
-) raises RequestError -> Response:
-    """Sends a POST request to the specified URL.
-
-    Parameters:
-        A: The concrete `Auth` scheme type, inferred from `auth`.
-
-    Args:
-        url: The URL to which the request is sent.
-        data: The data to include in the body of the POST request.
-        headers: HTTP headers to include in the request.
-        timeout: An optional timeout in seconds for the request.
-        retry: An optional retry policy for the request.
-        proxy: An optional proxy configuration for the request.
-        tls: TLS verification settings for the request, or `None` for the defaults.
-        query_parameters: Query parameters to include in the request URL.
-        auth: An optional authentication scheme to apply to the request.
-
-    Returns:
-        The received response as an `Response` object.
-
-    Raises:
-        RequestError: If the data cannot be sent from the file handle.
-
-    #### Examples:
-    ```mojo
-    import floki
-
-    def main() raises:
+        var r = floki.post("https://httpbingo.org/anything", data="hello".as_bytes())
+        r = floki.post("https://httpbingo.org/anything", data=FormData({"key": "value"}))
         with open("data.json", "r") as file:
-            var r = floki.post("https://httpbin.org/post", data=file)
+            r = floki.post("https://httpbingo.org/anything", data=file)
     ```
     """
     var session = Session(timeout=timeout^, retry=retry^, proxy=proxy^, tls=tls^)
@@ -398,10 +234,10 @@ def query[
 
 
 def query[
-    A: Auth = NoAuth, //
+    D: AnyType, A: Auth = NoAuth, //
 ](
     var url: String,
-    data: FormData,
+    data: D,
     var headers: Headers = Headers(),
     var timeout: Timeout = Timeout(),
     var retry: Optional[Retry] = None,
@@ -410,14 +246,18 @@ def query[
     query_parameters: Dict[String, String] = {},
     auth: Optional[A] = None,
 ) raises RequestError -> Response:
-    """Sends a QUERY request with `application/x-www-form-urlencoded` data to the specified URL.
+    """Sends a QUERY request with a body to the specified URL.
+
+    `data` is sent as by `Session.query`: a `Span[Byte]` as it is, a `FormData` as encoded form fields, a `FileHandle`
+    as the file's contents, any other `Payload` as what it produces, and anything else as JSON.
 
     Parameters:
+        D: The type of `data`.
         A: The concrete `Auth` scheme type, inferred from `auth`.
 
     Args:
         url: The URL to which the request is sent.
-        data: The form fields to include in the body of the QUERY request.
+        data: The body of the request.
         headers: HTTP headers to include in the request.
         timeout: An optional timeout in seconds for the request.
         retry: An optional retry policy for the request.
@@ -430,192 +270,17 @@ def query[
         The received response as an `Response` object.
 
     Raises:
-        RequestError: If the request fails.
-
-    #### Examples:
-    ```mojo
-    import floki
-    from floki.forms import FormData
-
-    def main() raises:
-        var r = floki.query("https://httpbingo.org/anything", data=FormData({"key": "value"}))
-    ```
-    """
-    var session = Session(timeout=timeout^, retry=retry^, proxy=proxy^, tls=tls^)
-    return session.query(
-        url=url,
-        headers=headers^,
-        query_parameters=query_parameters,
-        data=data,
-        auth=auth,
-    )
-
-
-def query[
-    T: Deinitable, A: Auth = NoAuth, //
-](
-    var url: String,
-    data: T,
-    var headers: Headers = Headers(),
-    var timeout: Timeout = Timeout(),
-    var retry: Optional[Retry] = None,
-    var proxy: Optional[Proxy] = None,
-    var tls: Optional[TLS] = None,
-    query_parameters: Dict[String, String] = {},
-    auth: Optional[A] = None,
-) raises RequestError -> Response:
-    """Sends a QUERY request to the specified URL.
-
-    Parameters:
-        T: The type of the data to serialize into the request body.
-        A: The concrete `Auth` scheme type, inferred from `auth`.
-
-    Args:
-        url: The URL to which the request is sent.
-        data: The data to include in the body of the QUERY request.
-        headers: HTTP headers to include in the request.
-        timeout: An optional timeout in seconds for the request.
-        retry: An optional retry policy for the request.
-        proxy: An optional proxy configuration for the request.
-        tls: TLS verification settings for the request, or `None` for the defaults.
-        query_parameters: Query parameters to include in the request URL.
-        auth: An optional authentication scheme to apply to the request.
-
-    Returns:
-        The received response as an `Response` object.
-
-    Raises:
-        RequestError: If the data cannot be serialized to JSON or if the request fails.
-
-    #### Examples:
-    ```mojo
-    import floki
-
-    @fieldwise_init
-    struct Point(Deinitable):
-        var x: Int
-        var y: Int
-
-    def main() raises:
-        var r = floki.query("https://httpbingo.org/anything", data=Point(0, 1))
-    ```
-    """
-    var session = Session(timeout=timeout^, retry=retry^, proxy=proxy^, tls=tls^)
-    return session.query(
-        url=url,
-        headers=headers^,
-        query_parameters=query_parameters,
-        data=data,
-        auth=auth,
-    )
-
-
-def query[
-    mut: Bool, origin: Origin[mut=mut], A: Auth = NoAuth, //
-](
-    var url: String,
-    data: Span[Byte, origin],
-    var headers: Headers = Headers(),
-    var timeout: Timeout = Timeout(),
-    var retry: Optional[Retry] = None,
-    var proxy: Optional[Proxy] = None,
-    var tls: Optional[TLS] = None,
-    query_parameters: Dict[String, String] = {},
-    auth: Optional[A] = None,
-) raises RequestError -> Response:
-    """Sends a QUERY request to the specified URL.
-
-    Set the `Content-Type` header to the format of `data`: servers use it to interpret the
-    query, and libcurl labels the body `application/x-www-form-urlencoded` without it.
-
-    Parameters:
-        mut: Whether the data span is mutable.
-        origin: The origin of the data span.
-        A: The concrete `Auth` scheme type, inferred from `auth`.
-
-    Args:
-        url: The URL to which the request is sent.
-        data: The data to include in the body of the QUERY request.
-        headers: HTTP headers to include in the request.
-        timeout: An optional timeout in seconds for the request.
-        retry: An optional retry policy for the request.
-        proxy: An optional proxy configuration for the request.
-        tls: TLS verification settings for the request, or `None` for the defaults.
-        query_parameters: Query parameters to include in the request URL.
-        auth: An optional authentication scheme to apply to the request.
-
-    Returns:
-        The received response as an `Response` object.
-
-    Raises:
-        RequestError: If the data cannot be sent as bytes.
+        RequestError: If the body cannot be produced, or the request fails.
 
     #### Examples:
     ```mojo
     import floki
 
     def main() raises:
-        var r = floki.query("https://httpbingo.org/anything", data="SELECT 1".as_bytes(), headers={"Content-Type": "application/sql"})
-    ```
-    """
-    var session = Session(timeout=timeout^, retry=retry^, proxy=proxy^, tls=tls^)
-    return session.query(
-        url=url,
-        headers=headers^,
-        query_parameters=query_parameters,
-        data=data,
-        auth=auth,
-    )
-
-
-def query[
-    A: Auth = NoAuth, //
-](
-    var url: String,
-    data: FileHandle,
-    var headers: Headers = Headers(),
-    var timeout: Timeout = Timeout(),
-    var retry: Optional[Retry] = None,
-    var proxy: Optional[Proxy] = None,
-    var tls: Optional[TLS] = None,
-    query_parameters: Dict[String, String] = {},
-    auth: Optional[A] = None,
-) raises RequestError -> Response:
-    """Sends a QUERY request to the specified URL.
-
-    Set the `Content-Type` header to the format of `data`: servers use it to interpret the
-    query, and libcurl labels the body `application/x-www-form-urlencoded` without it.
-
-    A file that cannot be rewound, such as a pipe, cannot be sent twice, so a redirect that
-    repeats the request (301, 302, 307 or 308) raises a `RequestError`.
-
-    Parameters:
-        A: The concrete `Auth` scheme type, inferred from `auth`.
-
-    Args:
-        url: The URL to which the request is sent.
-        data: The data to include in the body of the QUERY request.
-        headers: HTTP headers to include in the request.
-        timeout: An optional timeout in seconds for the request.
-        retry: An optional retry policy for the request.
-        proxy: An optional proxy configuration for the request.
-        tls: TLS verification settings for the request, or `None` for the defaults.
-        query_parameters: Query parameters to include in the request URL.
-        auth: An optional authentication scheme to apply to the request.
-
-    Returns:
-        The received response as an `Response` object.
-
-    Raises:
-        RequestError: If the data cannot be sent from the file handle.
-
-    #### Examples:
-    ```mojo
-    import floki
-
-    def main() raises:
+        var r = floki.query("https://httpbingo.org/anything", data="hello".as_bytes())
+        r = floki.query("https://httpbingo.org/anything", data=FormData({"key": "value"}))
         with open("data.json", "r") as file:
-            var r = floki.query("https://httpbingo.org/anything", data=file, headers={"Content-Type": "application/json"})
+            r = floki.query("https://httpbingo.org/anything", data=file)
     ```
     """
     var session = Session(timeout=timeout^, retry=retry^, proxy=proxy^, tls=tls^)
@@ -682,10 +347,10 @@ def put[
 
 
 def put[
-    T: Deinitable, A: Auth = NoAuth, //
+    D: AnyType, A: Auth = NoAuth, //
 ](
     var url: String,
-    data: T,
+    data: D,
     var headers: Headers = Headers(),
     var timeout: Timeout = Timeout(),
     var retry: Optional[Retry] = None,
@@ -694,15 +359,18 @@ def put[
     query_parameters: Dict[String, String] = {},
     auth: Optional[A] = None,
 ) raises RequestError -> Response:
-    """Sends a PUT request to the specified URL.
+    """Sends a PUT request with a body to the specified URL.
+
+    `data` is sent as by `Session.put`: a `Span[Byte]` as it is, a `FormData` as encoded form fields, a `FileHandle`
+    as the file's contents, any other `Payload` as what it produces, and anything else as JSON.
 
     Parameters:
-        T: The type of the data to serialize into the request body.
+        D: The type of `data`.
         A: The concrete `Auth` scheme type, inferred from `auth`.
 
     Args:
         url: The URL to which the request is sent.
-        data: The data to include in the body of the PUT request.
+        data: The body of the request.
         headers: HTTP headers to include in the request.
         timeout: An optional timeout in seconds for the request.
         retry: An optional retry policy for the request.
@@ -715,129 +383,17 @@ def put[
         The received response as an `Response` object.
 
     Raises:
-        RequestError: If the data cannot be serialized to JSON or if the request fails.
-
-    #### Examples:
-    ```mojo
-    from floki.session import Session
-
-    @fieldwise_init
-    struct Point:
-        var x: Int
-        var y: Int
-
-    def main() raises:
-        var session = Session()
-        var r = session.put("https://httpbin.org/put", data=Point(0, 1))
-    ```
-    """
-    var session = Session(timeout=timeout^, retry=retry^, proxy=proxy^, tls=tls^)
-    return session.put(
-        url=url,
-        headers=headers^,
-        query_parameters=query_parameters,
-        data=data,
-        auth=auth,
-    )
-
-
-def put[
-    mut: Bool, origin: Origin[mut=mut], A: Auth = NoAuth, //
-](
-    var url: String,
-    data: Span[Byte, origin],
-    var headers: Headers = Headers(),
-    var timeout: Timeout = Timeout(),
-    var retry: Optional[Retry] = None,
-    var proxy: Optional[Proxy] = None,
-    var tls: Optional[TLS] = None,
-    query_parameters: Dict[String, String] = {},
-    auth: Optional[A] = None,
-) raises RequestError -> Response:
-    """Sends a PUT request to the specified URL.
-
-    Parameters:
-        mut: Whether the data span is mutable.
-        origin: The origin of the data span.
-        A: The concrete `Auth` scheme type, inferred from `auth`.
-
-    Args:
-        url: The URL to which the request is sent.
-        data: The data to include in the body of the PUT request.
-        headers: HTTP headers to include in the request.
-        timeout: An optional timeout in seconds for the request.
-        retry: An optional retry policy for the request.
-        proxy: An optional proxy configuration for the request.
-        tls: TLS verification settings for the request, or `None` for the defaults.
-        query_parameters: Query parameters to include in the request URL.
-        auth: An optional authentication scheme to apply to the request.
-
-    Returns:
-        The received response as an `Response` object.
-
-    Raises:
-        RequestError: If the data cannot be sent as bytes.
+        RequestError: If the body cannot be produced, or the request fails.
 
     #### Examples:
     ```mojo
     import floki
 
     def main() raises:
-        var r = floki.put("https://httpbin.org/put", data="hello".as_bytes())
-    ```
-    """
-    var session = Session(timeout=timeout^, retry=retry^, proxy=proxy^, tls=tls^)
-    return session.put(
-        url=url,
-        headers=headers^,
-        query_parameters=query_parameters,
-        data=data,
-        auth=auth,
-    )
-
-
-def put[
-    A: Auth = NoAuth, //
-](
-    var url: String,
-    data: FileHandle,
-    var headers: Headers = Headers(),
-    var timeout: Timeout = Timeout(),
-    var retry: Optional[Retry] = None,
-    var proxy: Optional[Proxy] = None,
-    var tls: Optional[TLS] = None,
-    query_parameters: Dict[String, String] = {},
-    auth: Optional[A] = None,
-) raises RequestError -> Response:
-    """Sends a PUT request to the specified URL.
-
-    Parameters:
-        A: The concrete `Auth` scheme type, inferred from `auth`.
-
-    Args:
-        url: The URL to which the request is sent.
-        data: The data to include in the body of the PUT request.
-        headers: HTTP headers to include in the request.
-        timeout: An optional timeout in seconds for the request.
-        retry: An optional retry policy for the request.
-        proxy: An optional proxy configuration for the request.
-        tls: TLS verification settings for the request, or `None` for the defaults.
-        query_parameters: Query parameters to include in the request URL.
-        auth: An optional authentication scheme to apply to the request.
-
-    Returns:
-        The received response as an `Response` object.
-
-    Raises:
-        RequestError: If the data cannot be sent from the file handle.
-
-    #### Examples:
-    ```mojo
-    import floki
-
-    def main() raises:
+        var r = floki.put("https://httpbingo.org/anything", data="hello".as_bytes())
+        r = floki.put("https://httpbingo.org/anything", data=FormData({"key": "value"}))
         with open("data.json", "r") as file:
-            var r = floki.put("https://httpbin.org/put", data=file)
+            r = floki.put("https://httpbingo.org/anything", data=file)
     ```
     """
     var session = Session(timeout=timeout^, retry=retry^, proxy=proxy^, tls=tls^)
@@ -954,10 +510,10 @@ def patch[
 
 
 def patch[
-    T: Deinitable, A: Auth = NoAuth, //
+    D: AnyType, A: Auth = NoAuth, //
 ](
     var url: String,
-    data: T,
+    data: D,
     var headers: Headers = Headers(),
     var timeout: Timeout = Timeout(),
     var retry: Optional[Retry] = None,
@@ -966,72 +522,18 @@ def patch[
     query_parameters: Dict[String, String] = {},
     auth: Optional[A] = None,
 ) raises RequestError -> Response:
-    """Sends a GET request to the specified URL.
+    """Sends a PATCH request with a body to the specified URL.
 
-    Args:
-        url: The URL to which the request is sent.
-        data: The data to include in the body of the PATCH request.
-        headers: HTTP headers to include in the request.
-        timeout: An optional timeout in seconds for the request.
-        retry: An optional retry policy for the request.
-        proxy: An optional proxy configuration for the request.
-        tls: TLS verification settings for the request, or `None` for the defaults.
-        query_parameters: Query parameters to include in the request URL.
-        auth: An optional authentication scheme to apply to the request.
-
-    Returns:
-        The received response as an `Response` object.
-
-    Raises:
-        RequestError: If the data cannot be serialized to JSON or if the request fails.
-
-    #### Examples:
-    ```mojo
-    from floki.session import Session
-
-    @fieldwise_init
-    struct Point:
-        var x: Int
-        var y: Int
-
-    def main() raises:
-        var session = Session()
-        var r = session.patch("https://httpbin.org/patch", data=Point(0, 1))
-    ```
-    """
-    var session = Session(timeout=timeout^, retry=retry^, proxy=proxy^, tls=tls^)
-    return session.patch(
-        url=url,
-        headers=headers^,
-        query_parameters=query_parameters,
-        data=data,
-        auth=auth,
-    )
-
-
-def patch[
-    mut: Bool, origin: Origin[mut=mut], A: Auth = NoAuth, //
-](
-    var url: String,
-    data: Span[Byte, origin],
-    var headers: Headers = Headers(),
-    var timeout: Timeout = Timeout(),
-    var retry: Optional[Retry] = None,
-    var proxy: Optional[Proxy] = None,
-    var tls: Optional[TLS] = None,
-    query_parameters: Dict[String, String] = {},
-    auth: Optional[A] = None,
-) raises RequestError -> Response:
-    """Sends a GET request to the specified URL.
+    `data` is sent as by `Session.patch`: a `Span[Byte]` as it is, a `FormData` as encoded form fields, a `FileHandle`
+    as the file's contents, any other `Payload` as what it produces, and anything else as JSON.
 
     Parameters:
-        mut: Whether the data span is mutable.
-        origin: The origin of the data span.
+        D: The type of `data`.
         A: The concrete `Auth` scheme type, inferred from `auth`.
 
     Args:
         url: The URL to which the request is sent.
-        data: The data to include in the body of the PATCH request.
+        data: The body of the request.
         headers: HTTP headers to include in the request.
         timeout: An optional timeout in seconds for the request.
         retry: An optional retry policy for the request.
@@ -1044,65 +546,17 @@ def patch[
         The received response as an `Response` object.
 
     Raises:
-        RequestError: If the data cannot be sent as bytes.
+        RequestError: If the body cannot be produced, or the request fails.
 
     #### Examples:
     ```mojo
     import floki
 
     def main() raises:
-        var r = floki.patch("https://httpbin.org/patch", data="hello".as_bytes())
-    ```
-    """
-    var session = Session(timeout=timeout^, retry=retry^, proxy=proxy^, tls=tls^)
-    return session.patch(
-        url=url,
-        headers=headers^,
-        query_parameters=query_parameters,
-        data=data,
-        auth=auth,
-    )
-
-
-def patch[
-    A: Auth = NoAuth, //
-](
-    var url: String,
-    data: FileHandle,
-    var headers: Headers = Headers(),
-    var timeout: Timeout = Timeout(),
-    var retry: Optional[Retry] = None,
-    var proxy: Optional[Proxy] = None,
-    var tls: Optional[TLS] = None,
-    query_parameters: Dict[String, String] = {},
-    auth: Optional[A] = None,
-) raises RequestError -> Response:
-    """Sends a GET request to the specified URL.
-
-    Args:
-        url: The URL to which the request is sent.
-        data: The data to include in the body of the PATCH request.
-        headers: HTTP headers to include in the request.
-        timeout: An optional timeout in seconds for the request.
-        retry: An optional retry policy for the request.
-        proxy: An optional proxy configuration for the request.
-        tls: TLS verification settings for the request, or `None` for the defaults.
-        query_parameters: Query parameters to include in the request URL.
-        auth: An optional authentication scheme to apply to the request.
-
-    Returns:
-        The received response as an `Response` object.
-
-    Raises:
-        RequestError: If the data cannot be sent from the file handle.
-
-    #### Examples:
-    ```mojo
-    import floki
-
-    def main() raises:
+        var r = floki.patch("https://httpbingo.org/anything", data="hello".as_bytes())
+        r = floki.patch("https://httpbingo.org/anything", data=FormData({"key": "value"}))
         with open("data.json", "r") as file:
-            var r = floki.patch("https://httpbin.org/patch", data=file)
+            r = floki.patch("https://httpbingo.org/anything", data=file)
     ```
     """
     var session = Session(timeout=timeout^, retry=retry^, proxy=proxy^, tls=tls^)

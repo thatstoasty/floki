@@ -2,11 +2,10 @@
 import emberjson
 from floki.auth import Auth, NoAuth
 from floki.body import Body
-from floki.callbacks import FileUpload, IdleTimer, idle_callback, write_callback
+from floki.callbacks import IdleTimer, idle_callback, write_callback
 from floki.cookie.cookie_jar import CookieJar
-from floki.data import RequestBody, RequestData
+from floki.data import Payload, RequestBody, RequestData
 from floki.errors import RequestError
-from floki.forms import FormData
 from floki.handlers import (
     _follow_method_redirects,
     _handle_delete,
@@ -30,6 +29,7 @@ from mojo_curl.list import CurlList
 from mojo_curl.result import Result
 from mojo_curl.share import Share, ShareData
 from std.pathlib import Path
+from std.builtin.rebind import downcast
 from std.time import perf_counter_ns, sleep
 
 
@@ -102,20 +102,45 @@ def _milliseconds(seconds: Float64) -> Int:
     return 1 if milliseconds == 0 and seconds > 0 else milliseconds
 
 
-def _upload(file: FileHandle) raises RequestError -> FileUpload:
-    """Prepares a file for sending.
+def _set_content_type[P: Payload](mut headers: Headers, session_headers: Headers, data: P):
+    """Sets the `Content-Type` of a payload, unless the request or the session has one.
+
+    Parameters:
+        P: The type of the payload.
 
     Args:
-        file: The open file, which is sent from its current position.
+        headers: The request's headers.
+        session_headers: The session's headers.
+        data: The payload.
+    """
+    if case .some(media_type) = data.content_type():
+        if "Content-Type" not in headers and "Content-Type" not in session_headers:
+            headers["Content-Type"] = String(media_type)
+
+
+def _borrowed_body[
+    P: Payload, origin: ImmOrigin, //
+](ref[origin] data: P, mut storage: RequestBody) raises RequestError -> RequestData[
+    ImmOrigin(origin_of(origin, storage))
+]:
+    """Returns a payload's body, borrowed from it or kept in `storage`.
+
+    Parameters:
+        P: The type of the payload.
+        origin: The origin of the payload.
+
+    Args:
+        data: The payload.
+        storage: Where to keep a body that has to be produced.
 
     Returns:
-        The upload, which does not need `file` to stay open.
+        The body.
 
     Raises:
-        RequestError: If the file cannot be used.
+        RequestError: If the body cannot be produced.
     """
     try:
-        return FileUpload(file)
+        return data.borrowed_body(storage)
     except e:
         raise RequestError(e^)
 
@@ -515,6 +540,90 @@ struct Session:
             raise RequestError(perform_result)
         return response.take()
 
+    def _send_payload[
+        method: RequestMethod, D: AnyType, A: Auth
+    ](
+        mut self,
+        url: String,
+        var headers: Headers,
+        data: D,
+        query_parameters: Dict[String, String],
+        auth: Optional[A],
+        allow_redirects: Optional[Bool],
+    ) raises RequestError -> Response:
+        """Sends a request whose body is a `Payload`, borrowing its bytes where it can.
+
+        Parameters:
+            method: The HTTP method to use for the request.
+            D: The type of `data`, which must conform to `Payload`.
+            A: The concrete `Auth` scheme type.
+
+        Args:
+            url: The URL to which the request is sent.
+            headers: HTTP headers to include in the request.
+            data: The body of the request.
+            query_parameters: Query parameters to include in the request URL.
+            auth: An optional authentication scheme to apply to the request.
+            allow_redirects: Per-request override for following redirects.
+
+        Returns:
+            The received response.
+
+        Raises:
+            RequestError: If the body cannot be produced, or the request fails.
+        """
+        # `D` is checked here, not declared as a `Payload`: a parameter declared that way does not accept a type that
+        # conforms through an extension, such as `emberjson.Object`.
+        comptime assert conforms_to(D, Payload), "data must conform to Payload"
+        ref payload = rebind[downcast[D, Payload]](data)
+        _set_content_type(headers, self.headers, payload)
+        var storage = RequestBody(List[Byte]())
+        var body = _borrowed_body(payload, storage)
+        return self.send[method](url, headers^, body, query_parameters, auth, allow_redirects)
+
+    def _stream_payload[
+        method: RequestMethod, D: AnyType, A: Auth
+    ](
+        mut self,
+        url: String,
+        var headers: Headers,
+        data: D,
+        query_parameters: Dict[String, String],
+        auth: Optional[A],
+        allow_redirects: Optional[Bool],
+    ) raises RequestError -> StreamingResponse:
+        """Streams a request whose body is a `Payload`, which the request owns.
+
+        Parameters:
+            method: The HTTP method to use for the request.
+            D: The type of `data`, which must conform to `Payload`.
+            A: The concrete `Auth` scheme type.
+
+        Args:
+            url: The URL to which the request is sent.
+            headers: HTTP headers to include in the request.
+            data: The body of the request.
+            query_parameters: Query parameters to include in the request.
+            auth: An optional authentication scheme to apply to the request.
+            allow_redirects: Per-request override for following redirects.
+
+        Returns:
+            The response, once its headers have arrived.
+
+        Raises:
+            RequestError: If the body cannot be produced, or the request fails before the response's headers arrive.
+        """
+        # See `_send_payload` for why `D` is checked here.
+        comptime assert conforms_to(D, Payload), "data must conform to Payload"
+        ref payload = rebind[downcast[D, Payload]](data)
+        _set_content_type(headers, self.headers, payload)
+        var body: RequestBody
+        try:
+            body = payload.owned_body()
+        except e:
+            raise RequestError(e^)
+        return self._stream[method](url, headers^, body^, query_parameters, auth, allow_redirects)
+
     def stream[
         A: Auth = NoAuth, //, method: RequestMethod = .get
     ](
@@ -612,37 +721,34 @@ struct Session:
                 print(line)
         ```
         """
-        if "Content-Type" not in headers and "Content-Type" not in self.headers:
-            headers["Content-Type"] = "application/json"
-        var json: String
-        try:
-            json = emberjson.to_json(data)
-        except e:
-            raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
-        return self._stream[method](url, headers^, List[Byte](json.as_bytes()), query_parameters, auth, allow_redirects)
+        return self._stream_payload[method](url, headers^, data, query_parameters, auth, allow_redirects)
 
     def stream[
-        A: Auth = NoAuth, //, method: RequestMethod = .post
+        D: AnyType, A: Auth = NoAuth, //, method: RequestMethod = .post
     ](
         mut self,
         var url: String,
-        data: FormData,
+        data: D,
         var headers: Headers = Headers(),
         query_parameters: Dict[String, String] = {},
         auth: Optional[A] = None,
         allow_redirects: Optional[Bool] = None,
     ) raises RequestError -> StreamingResponse:
-        """Sends a request with form data, and returns as soon as the response's headers arrive.
+        """Sends a request with a body, and returns as soon as the response's headers arrive.
+
+        `data` is sent as by `post`, except that the request owns its body, so it may outlive `data`: bytes are
+        copied, and a file may be closed once this returns, even if the server has not received all of it yet.
 
         See `stream` without `data` for how timeouts, retries and the session apply.
 
         Parameters:
+            D: The type of `data`.
             A: The concrete `Auth` scheme type, inferred from `auth`.
             method: The HTTP method to use for the request.
 
         Args:
             url: The URL to which the request is sent.
-            data: The form fields to send.
+            data: The body of the request.
             headers: HTTP headers to include in the request.
             query_parameters: Query parameters to include in the request.
             auth: An optional authentication scheme to apply to the request.
@@ -652,168 +758,8 @@ struct Session:
             The response. Its status and headers have been received, and its body is read from it.
 
         Raises:
-            RequestError: If the request fails before the response's headers have been received.
-
-        #### Examples:
-        ```mojo
-        from floki.session import Session
-        from floki.forms import FormData
-
-        def main() raises:
-            var session = Session()
-            var response = session.stream("https://httpbingo.org/anything", data=FormData({"key": "value"}))
-            while case .some(line) = response.next_line():
-                print(line)
-        ```
-        """
-        if "Content-Type" not in headers:
-            headers["Content-Type"] = "application/x-www-form-urlencoded"
-        var encoded = data.encode()
-        return self._stream[method](
-            url, headers^, List[Byte](encoded.as_bytes()), query_parameters, auth, allow_redirects
-        )
-
-    def stream[
-        T: Deinitable, A: Auth = NoAuth, //, method: RequestMethod = .post
-    ](
-        mut self,
-        var url: String,
-        data: T,
-        var headers: Headers = Headers(),
-        query_parameters: Dict[String, String] = {},
-        auth: Optional[A] = None,
-        allow_redirects: Optional[Bool] = None,
-    ) raises RequestError -> StreamingResponse:
-        """Sends a request with a value serialized to JSON, and returns as soon as the response's headers arrive.
-
-        See `stream` without `data` for how timeouts, retries and the session apply.
-
-        Parameters:
-            T: The type of the data to serialize into the request body.
-            A: The concrete `Auth` scheme type, inferred from `auth`.
-            method: The HTTP method to use for the request.
-
-        Args:
-            url: The URL to which the request is sent.
-            data: The value to serialize to JSON and send.
-            headers: HTTP headers to include in the request.
-            query_parameters: Query parameters to include in the request.
-            auth: An optional authentication scheme to apply to the request.
-            allow_redirects: Per-request override for following redirects; falls back to the session default when None.
-
-        Returns:
-            The response. Its status and headers have been received, and its body is read from it.
-
-        Raises:
-            RequestError: If the request fails before the response's headers have been received.
-
-        #### Examples:
-        ```mojo
-        from floki.session import Session
-
-        @fieldwise_init
-        struct Prompt:
-            var text: String
-
-        def main() raises:
-            var session = Session()
-            var response = session.stream("https://httpbingo.org/anything", data=Prompt("Hello"))
-            while case .some(line) = response.next_line():
-                print(line)
-        ```
-        """
-        if "Content-Type" not in headers and "Content-Type" not in self.headers:
-            headers["Content-Type"] = "application/json"
-        var json: String
-        try:
-            json = emberjson.to_json(data)
-        except e:
-            raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
-        return self._stream[method](url, headers^, List[Byte](json.as_bytes()), query_parameters, auth, allow_redirects)
-
-    def stream[
-        mut: Bool, origin: Origin[mut=mut], A: Auth = NoAuth, //, method: RequestMethod = .post
-    ](
-        mut self,
-        var url: String,
-        data: Span[Byte, origin],
-        var headers: Headers = Headers(),
-        query_parameters: Dict[String, String] = {},
-        auth: Optional[A] = None,
-        allow_redirects: Optional[Bool] = None,
-    ) raises RequestError -> StreamingResponse:
-        """Sends a request with a body of bytes, and returns as soon as the response's headers arrive.
-
-        See `stream` without `data` for how timeouts, retries and the session apply.
-
-        Parameters:
-            mut: Whether the data span is mutable.
-            origin: The origin of the data span.
-            A: The concrete `Auth` scheme type, inferred from `auth`.
-            method: The HTTP method to use for the request.
-
-        Args:
-            url: The URL to which the request is sent.
-            data: The bytes to send, which are copied.
-            headers: HTTP headers to include in the request.
-            query_parameters: Query parameters to include in the request.
-            auth: An optional authentication scheme to apply to the request.
-            allow_redirects: Per-request override for following redirects; falls back to the session default when None.
-
-        Returns:
-            The response. Its status and headers have been received, and its body is read from it.
-
-        Raises:
-            RequestError: If the request fails before the response's headers have been received.
-
-        #### Examples:
-        ```mojo
-        from floki.session import Session
-
-        def main() raises:
-            var session = Session()
-            var response = session.stream("https://httpbingo.org/anything", data="hello".as_bytes())
-            while case .some(line) = response.next_line():
-                print(line)
-        ```
-        """
-        return self._stream[method](url, headers^, List[Byte](data), query_parameters, auth, allow_redirects)
-
-    def stream[
-        A: Auth = NoAuth, //, method: RequestMethod = .post
-    ](
-        mut self,
-        var url: String,
-        data: FileHandle,
-        var headers: Headers = Headers(),
-        query_parameters: Dict[String, String] = {},
-        auth: Optional[A] = None,
-        allow_redirects: Optional[Bool] = None,
-    ) raises RequestError -> StreamingResponse:
-        """Sends a request with the contents of a file, and returns as soon as the response's headers arrive.
-
-        The file is sent from its current position. It may be closed once this returns, even if the server has
-        not received all of it yet. A file that cannot be rewound, such as a pipe, is not retried.
-
-        See `stream` without `data` for how timeouts, retries and the session apply.
-
-        Parameters:
-            A: The concrete `Auth` scheme type, inferred from `auth`.
-            method: The HTTP method to use for the request.
-
-        Args:
-            url: The URL to which the request is sent.
-            data: The open file to send.
-            headers: HTTP headers to include in the request.
-            query_parameters: Query parameters to include in the request.
-            auth: An optional authentication scheme to apply to the request.
-            allow_redirects: Per-request override for following redirects; falls back to the session default when None.
-
-        Returns:
-            The response. Its status and headers have been received, and its body is read from it.
-
-        Raises:
-            RequestError: If the request fails before the response's headers have been received.
+            RequestError: If the body cannot be produced, or the request fails before the response's headers have been
+                received.
 
         #### Examples:
         ```mojo
@@ -827,7 +773,22 @@ struct Session:
                     print(line)
         ```
         """
-        return self._stream[method](url, headers^, _upload(data), query_parameters, auth, allow_redirects)
+        comptime if conforms_to(D, Payload):
+            return self._stream_payload[method](url, headers^, data, query_parameters, auth, allow_redirects)
+        else:
+            comptime assert conforms_to(
+                D, Deinitable
+            ), "data must be a Payload, or a value that can be serialized to JSON"
+            if "Content-Type" not in headers and "Content-Type" not in self.headers:
+                headers["Content-Type"] = "application/json"
+            var json: String
+            try:
+                json = emberjson.to_json(rebind[downcast[D, Deinitable]](data))
+            except e:
+                raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
+            return self._stream[method](
+                url, headers^, List[Byte](json.as_bytes()), query_parameters, auth, allow_redirects
+            )
 
     def _stream[
         method: RequestMethod, A: Auth
@@ -1025,44 +986,39 @@ struct Session:
             var r = session.post("https://httpbin.org/post", data={"key": "value"})
         ```
         """
-        if "Content-Type" not in headers and "Content-Type" not in self.headers:
-            headers["Content-Type"] = "application/json"
-
-        var json: String
-        try:
-            json = emberjson.to_json(data)
-        except e:
-            raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
-
-        var json_data = json.as_bytes()
-        return self.send[.post](
-            url=url,
-            headers=headers^,
-            data=RequestData(json_data),
-            query_parameters=query_parameters,
-            auth=auth,
-            allow_redirects=allow_redirects,
-        )
+        return self._send_payload[.post](url, headers^, data, query_parameters, auth, allow_redirects)
 
     def post[
-        A: Auth = NoAuth, //
+        D: AnyType, A: Auth = NoAuth, //
     ](
         mut self,
         var url: String,
-        data: FormData,
+        data: D,
         var headers: Headers = Headers(),
         query_parameters: Dict[String, String] = {},
         auth: Optional[A] = None,
         allow_redirects: Optional[Bool] = None,
     ) raises RequestError -> Response:
-        """Sends a POST request with `application/x-www-form-urlencoded` data to the specified URL.
+        """Sends a POST request with a body to the specified URL.
+
+        What is sent depends on the type of `data`:
+
+        - `Span[Byte]`, such as `String.as_bytes()`: the bytes as they are.
+        - `FormData`: the encoded fields, as `application/x-www-form-urlencoded`.
+        - `FileHandle`: the file's contents from its current position. Its position does not move, and a file that
+          cannot be rewound, such as a pipe, is not sent again on a retry.
+        - Any other `Payload`: what it produces.
+        - Anything else: the value serialized to JSON by reflection, as `application/json`.
+
+        A `Content-Type` set on the request or the session takes precedence.
 
         Parameters:
+            D: The type of `data`.
             A: The concrete `Auth` scheme type, inferred from `auth`.
 
         Args:
             url: The URL to which the request is sent.
-            data: The form fields to include in the body of the POST request.
+            data: The body of the request.
             headers: HTTP headers to include in the request.
             query_parameters: Query parameters to include in the request URL.
             auth: An optional authentication scheme to apply to the request.
@@ -1072,60 +1028,7 @@ struct Session:
             The received response.
 
         Raises:
-            RequestError: If there is a failure in sending or receiving the message.
-
-        #### Examples:
-        ```mojo
-        from floki.session import Session
-        from floki.forms import FormData
-
-        def main() raises:
-            var session = Session()
-            var r = session.post("https://httpbin.org/post", data=FormData({"key": "value"}))
-        ```
-        """
-        if "Content-Type" not in headers:
-            headers["Content-Type"] = "application/x-www-form-urlencoded"
-        var encoded = data.encode()
-        return self.send[.post](
-            url=url,
-            headers=headers^,
-            data=RequestData(encoded.as_bytes()),
-            query_parameters=query_parameters,
-            auth=auth,
-            allow_redirects=allow_redirects,
-        )
-
-    def post[
-        T: Deinitable, A: Auth = NoAuth, //
-    ](
-        mut self,
-        var url: String,
-        data: T,
-        var headers: Headers = Headers(),
-        query_parameters: Dict[String, String] = {},
-        auth: Optional[A] = None,
-        allow_redirects: Optional[Bool] = None,
-    ) raises RequestError -> Response:
-        """Sends a POST request to the specified URL.
-
-        Parameters:
-            T: The type of the data to serialize into the request body.
-            A: The concrete `Auth` scheme type, inferred from `auth`.
-
-        Args:
-            url: The URL to which the request is sent.
-            data: The data to include in the body of the POST request.
-            headers: HTTP headers to include in the request.
-            query_parameters: Query parameters to include in the request URL.
-            auth: An optional authentication scheme to apply to the request.
-            allow_redirects: Per-request override for following redirects; falls back to the session default when None.
-
-        Returns:
-            The received response.
-
-        Raises:
-            RequestError: If there is a failure in sending or receiving the message.
+            RequestError: If the body cannot be produced, or there is a failure in sending or receiving the message.
 
         #### Examples:
         ```mojo
@@ -1138,126 +1041,36 @@ struct Session:
 
         def main() raises:
             var session = Session()
-            var r = session.post("https://httpbin.org/post", data=Point(0, 1))
-        ```
-        """
-        if "Content-Type" not in headers and "Content-Type" not in self.headers:
-            headers["Content-Type"] = "application/json"
-        var json: String
-        try:
-            json = emberjson.to_json(data)
-        except e:
-            raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
-
-        var json_data = json.as_bytes()
-        return self.send[.post](
-            url=url,
-            headers=headers^,
-            data=RequestData(json_data),
-            query_parameters=query_parameters,
-            auth=auth,
-            allow_redirects=allow_redirects,
-        )
-
-    def post[
-        mut: Bool, origin: Origin[mut=mut], A: Auth = NoAuth, //
-    ](
-        mut self,
-        var url: String,
-        data: Span[Byte, origin],
-        var headers: Headers = Headers(),
-        query_parameters: Dict[String, String] = {},
-        auth: Optional[A] = None,
-        allow_redirects: Optional[Bool] = None,
-    ) raises RequestError -> Response:
-        """Sends a POST request to the specified URL.
-
-        Parameters:
-            mut: Whether the data span is mutable.
-            origin: The origin of the data span.
-            A: The concrete `Auth` scheme type, inferred from `auth`.
-
-        Args:
-            url: The URL to which the request is sent.
-            data: The data to include in the body of the POST request.
-            headers: HTTP headers to include in the request.
-            query_parameters: Query parameters to include in the request URL.
-            auth: An optional authentication scheme to apply to the request.
-            allow_redirects: Per-request override for following redirects; falls back to the session default when None.
-
-        Returns:
-            The received response.
-
-        Raises:
-            RequestError: If there is a failure in sending or receiving the message.
-
-        #### Examples:
-        ```mojo
-        from floki.session import Session
-
-        def main() raises:
-            var session = Session()
-            var r = session.post("https://httpbin.org/post", data="hello".as_bytes())
-        ```
-        """
-        return self.send[.post](
-            url=url,
-            headers=headers^,
-            data=RequestData[ImmOrigin(origin)](data),
-            query_parameters=query_parameters,
-            auth=auth,
-            allow_redirects=allow_redirects,
-        )
-
-    def post[
-        A: Auth = NoAuth, //
-    ](
-        mut self,
-        var url: String,
-        data: FileHandle,
-        var headers: Headers = Headers(),
-        query_parameters: Dict[String, String] = {},
-        auth: Optional[A] = None,
-        allow_redirects: Optional[Bool] = None,
-    ) raises RequestError -> Response:
-        """Sends a POST request to the specified URL.
-
-        Parameters:
-            A: The concrete `Auth` scheme type, inferred from `auth`.
-
-        Args:
-            url: The URL to which the request is sent.
-            data: The data to include in the body of the POST request.
-            headers: HTTP headers to include in the request.
-            query_parameters: Query parameters to include in the request URL.
-            auth: An optional authentication scheme to apply to the request.
-            allow_redirects: Per-request override for following redirects; falls back to the session default when None.
-
-        Returns:
-            The received response.
-
-        Raises:
-            RequestError: If there is a failure in sending or receiving the message.
-
-        #### Examples:
-        ```mojo
-        from floki.session import Session
-
-        def main() raises:
-            var session = Session()
+            var r = session.post("https://httpbingo.org/anything", data="hello".as_bytes())
+            r = session.post("https://httpbingo.org/anything", data=FormData({"key": "value"}))
+            r = session.post("https://httpbingo.org/anything", data=Point(0, 1))
             with open("data.json", "r") as file:
-                var r = session.post("https://httpbin.org/post", data=file)
+                r = session.post("https://httpbingo.org/anything", data=file)
         ```
         """
-        var upload = _upload(data)
-        return self.send[.post](
-            url=url,
-            headers=headers^,
-            data=RequestData(Pointer(to=upload)),
-            query_parameters=query_parameters,
-            auth=auth,
-            allow_redirects=allow_redirects,
-        )
+        comptime if conforms_to(D, Payload):
+            return self._send_payload[.post](url, headers^, data, query_parameters, auth, allow_redirects)
+        else:
+            comptime assert conforms_to(
+                D, Deinitable
+            ), "data must be a Payload, or a value that can be serialized to JSON"
+            if "Content-Type" not in headers and "Content-Type" not in self.headers:
+                headers["Content-Type"] = "application/json"
+            var json: String
+            try:
+                json = emberjson.to_json(rebind[downcast[D, Deinitable]](data))
+            except e:
+                raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
+
+            var json_data = json.as_bytes()
+            return self.send[.post](
+                url=url,
+                headers=headers^,
+                data=RequestData(json_data),
+                query_parameters=query_parameters,
+                auth=auth,
+                allow_redirects=allow_redirects,
+            )
 
     def query[
         A: Auth = NoAuth, //
@@ -1301,44 +1114,39 @@ struct Session:
             var r = session.query("https://httpbingo.org/anything", data={"key": "value"})
         ```
         """
-        if "Content-Type" not in headers and "Content-Type" not in self.headers:
-            headers["Content-Type"] = "application/json"
-
-        var json: String
-        try:
-            json = emberjson.to_json(data)
-        except e:
-            raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
-
-        var json_data = json.as_bytes()
-        return self.send[.query](
-            url=url,
-            headers=headers^,
-            data=RequestData(json_data),
-            query_parameters=query_parameters,
-            auth=auth,
-            allow_redirects=allow_redirects,
-        )
+        return self._send_payload[.query](url, headers^, data, query_parameters, auth, allow_redirects)
 
     def query[
-        A: Auth = NoAuth, //
+        D: AnyType, A: Auth = NoAuth, //
     ](
         mut self,
         var url: String,
-        data: FormData,
+        data: D,
         var headers: Headers = Headers(),
         query_parameters: Dict[String, String] = {},
         auth: Optional[A] = None,
         allow_redirects: Optional[Bool] = None,
     ) raises RequestError -> Response:
-        """Sends a QUERY request with `application/x-www-form-urlencoded` data to the specified URL.
+        """Sends a QUERY request with a body to the specified URL.
+
+        What is sent depends on the type of `data`:
+
+        - `Span[Byte]`, such as `String.as_bytes()`: the bytes as they are.
+        - `FormData`: the encoded fields, as `application/x-www-form-urlencoded`.
+        - `FileHandle`: the file's contents from its current position. Its position does not move, and a file that
+          cannot be rewound, such as a pipe, is not sent again on a retry.
+        - Any other `Payload`: what it produces.
+        - Anything else: the value serialized to JSON by reflection, as `application/json`.
+
+        A `Content-Type` set on the request or the session takes precedence.
 
         Parameters:
+            D: The type of `data`.
             A: The concrete `Auth` scheme type, inferred from `auth`.
 
         Args:
             url: The URL to which the request is sent.
-            data: The form fields to include in the body of the QUERY request.
+            data: The body of the request.
             headers: HTTP headers to include in the request.
             query_parameters: Query parameters to include in the request URL.
             auth: An optional authentication scheme to apply to the request.
@@ -1348,201 +1156,49 @@ struct Session:
             The received response.
 
         Raises:
-            RequestError: If there is a failure in sending or receiving the message.
-
-        #### Examples:
-        ```mojo
-        from floki.session import Session
-        from floki.forms import FormData
-
-        def main() raises:
-            var session = Session()
-            var r = session.query("https://httpbingo.org/anything", data=FormData({"key": "value"}))
-        ```
-        """
-        if "Content-Type" not in headers:
-            headers["Content-Type"] = "application/x-www-form-urlencoded"
-        var encoded = data.encode()
-        return self.send[.query](
-            url=url,
-            headers=headers^,
-            data=RequestData(encoded.as_bytes()),
-            query_parameters=query_parameters,
-            auth=auth,
-            allow_redirects=allow_redirects,
-        )
-
-    def query[
-        T: Deinitable, A: Auth = NoAuth, //
-    ](
-        mut self,
-        var url: String,
-        data: T,
-        var headers: Headers = Headers(),
-        query_parameters: Dict[String, String] = {},
-        auth: Optional[A] = None,
-        allow_redirects: Optional[Bool] = None,
-    ) raises RequestError -> Response:
-        """Sends a QUERY request to the specified URL.
-
-        Parameters:
-            T: The type of the data to serialize into the request body.
-            A: The concrete `Auth` scheme type, inferred from `auth`.
-
-        Args:
-            url: The URL to which the request is sent.
-            data: The data to include in the body of the QUERY request.
-            headers: HTTP headers to include in the request.
-            query_parameters: Query parameters to include in the request URL.
-            auth: An optional authentication scheme to apply to the request.
-            allow_redirects: Per-request override for following redirects; falls back to the session default when None.
-
-        Returns:
-            The received response.
-
-        Raises:
-            RequestError: If there is a failure in sending or receiving the message.
+            RequestError: If the body cannot be produced, or there is a failure in sending or receiving the message.
 
         #### Examples:
         ```mojo
         from floki.session import Session
 
         @fieldwise_init
-        struct Point(Deinitable):
+        struct Point:
             var x: Int
             var y: Int
 
         def main() raises:
             var session = Session()
-            var r = session.query("https://httpbingo.org/anything", data=Point(0, 1))
-        ```
-        """
-        if "Content-Type" not in headers and "Content-Type" not in self.headers:
-            headers["Content-Type"] = "application/json"
-        var json: String
-        try:
-            json = emberjson.to_json(data)
-        except e:
-            raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
-
-        var json_data = json.as_bytes()
-        return self.send[.query](
-            url=url,
-            headers=headers^,
-            data=RequestData(json_data),
-            query_parameters=query_parameters,
-            auth=auth,
-            allow_redirects=allow_redirects,
-        )
-
-    def query[
-        mut: Bool, origin: Origin[mut=mut], A: Auth = NoAuth, //
-    ](
-        mut self,
-        var url: String,
-        data: Span[Byte, origin],
-        var headers: Headers = Headers(),
-        query_parameters: Dict[String, String] = {},
-        auth: Optional[A] = None,
-        allow_redirects: Optional[Bool] = None,
-    ) raises RequestError -> Response:
-        """Sends a QUERY request to the specified URL.
-
-        Set the `Content-Type` header to the format of `data`: servers use it to interpret the
-        query, and libcurl labels the body `application/x-www-form-urlencoded` without it.
-
-        Parameters:
-            mut: Whether the data span is mutable.
-            origin: The origin of the data span.
-            A: The concrete `Auth` scheme type, inferred from `auth`.
-
-        Args:
-            url: The URL to which the request is sent.
-            data: The data to include in the body of the QUERY request.
-            headers: HTTP headers to include in the request.
-            query_parameters: Query parameters to include in the request URL.
-            auth: An optional authentication scheme to apply to the request.
-            allow_redirects: Per-request override for following redirects; falls back to the session default when None.
-
-        Returns:
-            The received response.
-
-        Raises:
-            RequestError: If there is a failure in sending or receiving the message.
-
-        #### Examples:
-        ```mojo
-        from floki.session import Session
-
-        def main() raises:
-            var session = Session()
-            var r = session.query("https://httpbingo.org/anything", data="SELECT 1".as_bytes(), headers={"Content-Type": "application/sql"})
-        ```
-        """
-        return self.send[.query](
-            url=url,
-            headers=headers^,
-            data=RequestData[ImmOrigin(origin)](data),
-            query_parameters=query_parameters,
-            auth=auth,
-            allow_redirects=allow_redirects,
-        )
-
-    def query[
-        A: Auth = NoAuth, //
-    ](
-        mut self,
-        var url: String,
-        data: FileHandle,
-        var headers: Headers = Headers(),
-        query_parameters: Dict[String, String] = {},
-        auth: Optional[A] = None,
-        allow_redirects: Optional[Bool] = None,
-    ) raises RequestError -> Response:
-        """Sends a QUERY request to the specified URL.
-
-        Set the `Content-Type` header to the format of `data`: servers use it to interpret the
-        query, and libcurl labels the body `application/x-www-form-urlencoded` without it.
-
-        A file that cannot be rewound, such as a pipe, cannot be sent twice, so a redirect that
-        repeats the request (301, 302, 307 or 308) raises a `RequestError`.
-
-        Parameters:
-            A: The concrete `Auth` scheme type, inferred from `auth`.
-
-        Args:
-            url: The URL to which the request is sent.
-            data: The data to include in the body of the QUERY request.
-            headers: HTTP headers to include in the request.
-            query_parameters: Query parameters to include in the request URL.
-            auth: An optional authentication scheme to apply to the request.
-            allow_redirects: Per-request override for following redirects; falls back to the session default when None.
-
-        Returns:
-            The received response.
-
-        Raises:
-            RequestError: If there is a failure in sending or receiving the message.
-
-        #### Examples:
-        ```mojo
-        from floki.session import Session
-
-        def main() raises:
-            var session = Session()
+            var r = session.query("https://httpbingo.org/anything", data="hello".as_bytes())
+            r = session.query("https://httpbingo.org/anything", data=FormData({"key": "value"}))
+            r = session.query("https://httpbingo.org/anything", data=Point(0, 1))
             with open("data.json", "r") as file:
-                var r = session.query("https://httpbingo.org/anything", data=file, headers={"Content-Type": "application/json"})
+                r = session.query("https://httpbingo.org/anything", data=file)
         ```
         """
-        var upload = _upload(data)
-        return self.send[.query](
-            url=url,
-            headers=headers^,
-            data=RequestData(Pointer(to=upload)),
-            query_parameters=query_parameters,
-            auth=auth,
-            allow_redirects=allow_redirects,
-        )
+        comptime if conforms_to(D, Payload):
+            return self._send_payload[.query](url, headers^, data, query_parameters, auth, allow_redirects)
+        else:
+            comptime assert conforms_to(
+                D, Deinitable
+            ), "data must be a Payload, or a value that can be serialized to JSON"
+            if "Content-Type" not in headers and "Content-Type" not in self.headers:
+                headers["Content-Type"] = "application/json"
+            var json: String
+            try:
+                json = emberjson.to_json(rebind[downcast[D, Deinitable]](data))
+            except e:
+                raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
+
+            var json_data = json.as_bytes()
+            return self.send[.query](
+                url=url,
+                headers=headers^,
+                data=RequestData(json_data),
+                query_parameters=query_parameters,
+                auth=auth,
+                allow_redirects=allow_redirects,
+            )
 
     def put[
         A: Auth = NoAuth, //
@@ -1583,44 +1239,39 @@ struct Session:
             var r = session.put("https://httpbin.org/put", data={"key": "value"})
         ```
         """
-        if "Content-Type" not in headers and "Content-Type" not in self.headers:
-            headers["Content-Type"] = "application/json"
-        var json: String
-        try:
-            json = emberjson.to_json(data)
-        except e:
-            raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
-
-        var json_data = json.as_bytes()
-        return self.send[.put](
-            url=url,
-            headers=headers^,
-            data=RequestData(json_data),
-            query_parameters=query_parameters,
-            auth=auth,
-            allow_redirects=allow_redirects,
-        )
+        return self._send_payload[.put](url, headers^, data, query_parameters, auth, allow_redirects)
 
     def put[
-        T: Deinitable, A: Auth = NoAuth, //
+        D: AnyType, A: Auth = NoAuth, //
     ](
         mut self,
         var url: String,
-        data: T,
+        data: D,
         var headers: Headers = Headers(),
         query_parameters: Dict[String, String] = {},
         auth: Optional[A] = None,
         allow_redirects: Optional[Bool] = None,
     ) raises RequestError -> Response:
-        """Sends a PUT request to the specified URL.
+        """Sends a PUT request with a body to the specified URL.
+
+        What is sent depends on the type of `data`:
+
+        - `Span[Byte]`, such as `String.as_bytes()`: the bytes as they are.
+        - `FormData`: the encoded fields, as `application/x-www-form-urlencoded`.
+        - `FileHandle`: the file's contents from its current position. Its position does not move, and a file that
+          cannot be rewound, such as a pipe, is not sent again on a retry.
+        - Any other `Payload`: what it produces.
+        - Anything else: the value serialized to JSON by reflection, as `application/json`.
+
+        A `Content-Type` set on the request or the session takes precedence.
 
         Parameters:
-            T: The type of the data to serialize into the request body.
+            D: The type of `data`.
             A: The concrete `Auth` scheme type, inferred from `auth`.
 
         Args:
             url: The URL to which the request is sent.
-            data: The data to include in the body of the PUT request.
+            data: The body of the request.
             headers: HTTP headers to include in the request.
             query_parameters: Query parameters to include in the request URL.
             auth: An optional authentication scheme to apply to the request.
@@ -1630,7 +1281,7 @@ struct Session:
             The received response.
 
         Raises:
-            RequestError: If there is a failure in sending or receiving the message.
+            RequestError: If the body cannot be produced, or there is a failure in sending or receiving the message.
 
         #### Examples:
         ```mojo
@@ -1643,127 +1294,37 @@ struct Session:
 
         def main() raises:
             var session = Session()
-            var r = session.put("https://httpbin.org/put", data=Point(0, 1))
-        ```
-        """
-        if "Content-Type" not in headers and "Content-Type" not in self.headers:
-            headers["Content-Type"] = "application/json"
-
-        var json_data: String
-        try:
-            json_data = emberjson.to_json(data)
-        except e:
-            raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
-
-        var json_bytes = json_data.as_bytes()
-        return self.send[.put](
-            url=url,
-            headers=headers^,
-            data=RequestData(json_bytes),
-            query_parameters=query_parameters,
-            auth=auth,
-            allow_redirects=allow_redirects,
-        )
-
-    def put[
-        mut: Bool, origin: Origin[mut=mut], A: Auth = NoAuth, //
-    ](
-        mut self,
-        var url: String,
-        data: Span[Byte, origin],
-        var headers: Headers = Headers(),
-        query_parameters: Dict[String, String] = {},
-        auth: Optional[A] = None,
-        allow_redirects: Optional[Bool] = None,
-    ) raises RequestError -> Response:
-        """Sends a PUT request to the specified URL.
-
-        Parameters:
-            mut: Whether the data span is mutable.
-            origin: The origin of the data span.
-            A: The concrete `Auth` scheme type, inferred from `auth`.
-
-        Args:
-            url: The URL to which the request is sent.
-            data: The data to include in the body of the PUT request.
-            headers: HTTP headers to include in the request.
-            query_parameters: Query parameters to include in the request URL.
-            auth: An optional authentication scheme to apply to the request.
-            allow_redirects: Per-request override for following redirects; falls back to the session default when None.
-
-        Returns:
-            The received response.
-
-        Raises:
-            RequestError: If there is a failure in sending or receiving the message.
-
-        #### Examples:
-        ```mojo
-        from floki.session import Session
-
-        def main() raises:
-            var session = Session()
-            var r = session.put("https://httpbin.org/put", data="hello".as_bytes())
-        ```
-        """
-        return self.send[.put](
-            url=url,
-            headers=headers^,
-            data=RequestData[ImmOrigin(origin)](data),
-            query_parameters=query_parameters,
-            auth=auth,
-            allow_redirects=allow_redirects,
-        )
-
-    def put[
-        A: Auth = NoAuth, //
-    ](
-        mut self,
-        var url: String,
-        data: FileHandle,
-        var headers: Headers = Headers(),
-        query_parameters: Dict[String, String] = {},
-        auth: Optional[A] = None,
-        allow_redirects: Optional[Bool] = None,
-    ) raises RequestError -> Response:
-        """Sends a PUT request to the specified URL.
-
-        Parameters:
-            A: The concrete `Auth` scheme type, inferred from `auth`.
-
-        Args:
-            url: The URL to which the request is sent.
-            data: The data to include in the body of the PUT request.
-            headers: HTTP headers to include in the request.
-            query_parameters: Query parameters to include in the request URL.
-            auth: An optional authentication scheme to apply to the request.
-            allow_redirects: Per-request override for following redirects; falls back to the session default when None.
-
-        Returns:
-            The received response.
-
-        Raises:
-            RequestError: If there is a failure in sending or receiving the message.
-
-        #### Examples:
-        ```mojo
-        from floki.session import Session
-
-        def main() raises:
-            var session = Session()
+            var r = session.put("https://httpbingo.org/anything", data="hello".as_bytes())
+            r = session.put("https://httpbingo.org/anything", data=FormData({"key": "value"}))
+            r = session.put("https://httpbingo.org/anything", data=Point(0, 1))
             with open("data.json", "r") as file:
-                var r = session.put("https://httpbin.org/put", data=file)
+                r = session.put("https://httpbingo.org/anything", data=file)
         ```
         """
-        var upload = _upload(data)
-        return self.send[.put](
-            url=url,
-            headers=headers^,
-            data=RequestData(Pointer(to=upload)),
-            query_parameters=query_parameters,
-            auth=auth,
-            allow_redirects=allow_redirects,
-        )
+        comptime if conforms_to(D, Payload):
+            return self._send_payload[.put](url, headers^, data, query_parameters, auth, allow_redirects)
+        else:
+            comptime assert conforms_to(
+                D, Deinitable
+            ), "data must be a Payload, or a value that can be serialized to JSON"
+            if "Content-Type" not in headers and "Content-Type" not in self.headers:
+                headers["Content-Type"] = "application/json"
+
+            var json_data: String
+            try:
+                json_data = emberjson.to_json(rebind[downcast[D, Deinitable]](data))
+            except e:
+                raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
+
+            var json_bytes = json_data.as_bytes()
+            return self.send[.put](
+                url=url,
+                headers=headers^,
+                data=RequestData(json_bytes),
+                query_parameters=query_parameters,
+                auth=auth,
+                allow_redirects=allow_redirects,
+            )
 
     def delete[
         A: Auth = NoAuth, //
@@ -1850,44 +1411,39 @@ struct Session:
             var r = session.patch("https://httpbin.org/patch", data={"key": "value"})
         ```
         """
-        if "Content-Type" not in headers and "Content-Type" not in self.headers:
-            headers["Content-Type"] = "application/json"
-        var json: String
-        try:
-            json = emberjson.to_json(data)
-        except e:
-            raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
-
-        var json_data = json.as_bytes()
-        return self.send[.patch](
-            url=url,
-            headers=headers^,
-            data=RequestData(json_data),
-            query_parameters=query_parameters,
-            auth=auth,
-            allow_redirects=allow_redirects,
-        )
+        return self._send_payload[.patch](url, headers^, data, query_parameters, auth, allow_redirects)
 
     def patch[
-        T: Deinitable, A: Auth = NoAuth, //
+        D: AnyType, A: Auth = NoAuth, //
     ](
         mut self,
         var url: String,
-        data: T,
+        data: D,
         var headers: Headers = Headers(),
         query_parameters: Dict[String, String] = {},
         auth: Optional[A] = None,
         allow_redirects: Optional[Bool] = None,
     ) raises RequestError -> Response:
-        """Sends a PATCH request to the specified URL.
+        """Sends a PATCH request with a body to the specified URL.
+
+        What is sent depends on the type of `data`:
+
+        - `Span[Byte]`, such as `String.as_bytes()`: the bytes as they are.
+        - `FormData`: the encoded fields, as `application/x-www-form-urlencoded`.
+        - `FileHandle`: the file's contents from its current position. Its position does not move, and a file that
+          cannot be rewound, such as a pipe, is not sent again on a retry.
+        - Any other `Payload`: what it produces.
+        - Anything else: the value serialized to JSON by reflection, as `application/json`.
+
+        A `Content-Type` set on the request or the session takes precedence.
 
         Parameters:
-            T: The type of the data to serialize into the request body.
+            D: The type of `data`.
             A: The concrete `Auth` scheme type, inferred from `auth`.
 
         Args:
             url: The URL to which the request is sent.
-            data: The data to include in the body of the PATCH request.
+            data: The body of the request.
             headers: HTTP headers to include in the request.
             query_parameters: Query parameters to include in the request URL.
             auth: An optional authentication scheme to apply to the request.
@@ -1897,7 +1453,7 @@ struct Session:
             The received response.
 
         Raises:
-            RequestError: If there is a failure in sending or receiving the message.
+            RequestError: If the body cannot be produced, or there is a failure in sending or receiving the message.
 
         #### Examples:
         ```mojo
@@ -1910,126 +1466,36 @@ struct Session:
 
         def main() raises:
             var session = Session()
-            var r = session.patch("https://httpbin.org/patch", data=Point(0, 1))
-        ```
-        """
-        if "Content-Type" not in headers and "Content-Type" not in self.headers:
-            headers["Content-Type"] = "application/json"
-        var json: String
-        try:
-            json = emberjson.to_json(data)
-        except e:
-            raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
-
-        var json_data = json.as_bytes()
-        return self.send[.patch](
-            url=url,
-            headers=headers^,
-            data=RequestData(json_data),
-            query_parameters=query_parameters,
-            auth=auth,
-            allow_redirects=allow_redirects,
-        )
-
-    def patch[
-        mut: Bool, origin: Origin[mut=mut], A: Auth = NoAuth, //
-    ](
-        mut self,
-        var url: String,
-        data: Span[Byte, origin],
-        var headers: Headers = Headers(),
-        query_parameters: Dict[String, String] = {},
-        auth: Optional[A] = None,
-        allow_redirects: Optional[Bool] = None,
-    ) raises RequestError -> Response:
-        """Sends a PATCH request to the specified URL.
-
-        Parameters:
-            mut: Whether the data span is mutable.
-            origin: The origin of the data span.
-            A: The concrete `Auth` scheme type, inferred from `auth`.
-
-        Args:
-            url: The URL to which the request is sent.
-            data: The data to include in the body of the PATCH request.
-            headers: HTTP headers to include in the request.
-            query_parameters: Query parameters to include in the request URL.
-            auth: An optional authentication scheme to apply to the request.
-            allow_redirects: Per-request override for following redirects; falls back to the session default when None.
-
-        Returns:
-            The received response.
-
-        Raises:
-            RequestError: If there is a failure in sending or receiving the message.
-
-        #### Examples:
-        ```mojo
-        from floki.session import Session
-
-        def main() raises:
-            var session = Session()
-            var r = session.patch("https://httpbin.org/patch", data="hello".as_bytes())
-        ```
-        """
-        return self.send[.patch](
-            url=url,
-            headers=headers^,
-            data=RequestData[ImmOrigin(origin)](data),
-            query_parameters=query_parameters,
-            auth=auth,
-            allow_redirects=allow_redirects,
-        )
-
-    def patch[
-        A: Auth = NoAuth, //
-    ](
-        mut self,
-        var url: String,
-        data: FileHandle,
-        var headers: Headers = Headers(),
-        query_parameters: Dict[String, String] = {},
-        auth: Optional[A] = None,
-        allow_redirects: Optional[Bool] = None,
-    ) raises RequestError -> Response:
-        """Sends a PATCH request to the specified URL.
-
-        Parameters:
-            A: The concrete `Auth` scheme type, inferred from `auth`.
-
-        Args:
-            url: The URL to which the request is sent.
-            data: The data to include in the body of the PATCH request.
-            headers: HTTP headers to include in the request.
-            query_parameters: Query parameters to include in the request URL.
-            auth: An optional authentication scheme to apply to the request.
-            allow_redirects: Per-request override for following redirects; falls back to the session default when None.
-
-        Returns:
-            The received response.
-
-        Raises:
-            RequestError: If there is a failure in sending or receiving the message.
-
-        #### Examples:
-        ```mojo
-        from floki.session import Session
-
-        def main() raises:
-            var session = Session()
+            var r = session.patch("https://httpbingo.org/anything", data="hello".as_bytes())
+            r = session.patch("https://httpbingo.org/anything", data=FormData({"key": "value"}))
+            r = session.patch("https://httpbingo.org/anything", data=Point(0, 1))
             with open("data.json", "r") as file:
-                var r = session.patch("https://httpbin.org/patch", data=file)
+                r = session.patch("https://httpbingo.org/anything", data=file)
         ```
         """
-        var upload = _upload(data)
-        return self.send[.patch](
-            url=url,
-            headers=headers^,
-            data=RequestData(Pointer(to=upload)),
-            query_parameters=query_parameters,
-            auth=auth,
-            allow_redirects=allow_redirects,
-        )
+        comptime if conforms_to(D, Payload):
+            return self._send_payload[.patch](url, headers^, data, query_parameters, auth, allow_redirects)
+        else:
+            comptime assert conforms_to(
+                D, Deinitable
+            ), "data must be a Payload, or a value that can be serialized to JSON"
+            if "Content-Type" not in headers and "Content-Type" not in self.headers:
+                headers["Content-Type"] = "application/json"
+            var json: String
+            try:
+                json = emberjson.to_json(rebind[downcast[D, Deinitable]](data))
+            except e:
+                raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
+
+            var json_data = json.as_bytes()
+            return self.send[.patch](
+                url=url,
+                headers=headers^,
+                data=RequestData(json_data),
+                query_parameters=query_parameters,
+                auth=auth,
+                allow_redirects=allow_redirects,
+            )
 
     def head[
         A: Auth = NoAuth, //
