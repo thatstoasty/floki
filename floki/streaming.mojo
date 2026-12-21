@@ -311,8 +311,9 @@ def _cookies(handle: CURL) raises -> CookieJar:
 struct StreamingResponse(Boolable):
     """An HTTP response whose body is read while it arrives.
 
-    A request method of `Session` returns one when called with `stream=True`, such as `get[stream=True]`: every
-    method but `head`, which has no body. It returns as soon as the response's headers arrive.
+    A request method of `Session`, or a module-level function such as `floki.get`, returns one when called with
+    `stream=True`, such as `get[stream=True]`: every method but `head`, which has no body. It returns as soon as the
+    response's headers arrive.
 
     The status and headers are there from the start. The body is not: read it with one of `next_chunk`,
     `next_line`, `next_event`, `read` and `write_to`, or loop over `chunks`, `lines` or `events`. Each continues

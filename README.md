@@ -189,7 +189,7 @@ do not raise.
 
 ### Streaming responses
 
-Pass `stream=True` to `get` or `post` to return as soon as the status and headers arrive. The
+Pass `stream=True` as a parameter to the Session HTTP methods or free functions to return as soon as the status and headers arrive. The
 response is then a `StreamingResponse`, whose body is read while it arrives instead of being held
 in memory as a whole:
 
@@ -212,7 +212,8 @@ def main() raises -> None:
 | `read()` | The rest of the body, e.g. `response.read().as_json()`. |
 | `write_to(path)` | Writes the rest of the body to a file, and returns its size. |
 
-Every request method but `head` takes `stream=True`, and with it the same arguments as without, such as
+Every request method but `head`, on a `Session` or as a free function such as `floki.get`, takes
+`stream=True`, and with it the same arguments as without, such as
 `data` for `post`, including an open file. For example, to read server-sent events
 from an API that takes JSON:
 

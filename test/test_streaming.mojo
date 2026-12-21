@@ -1,5 +1,6 @@
 """Streaming responses. Most tests use `streaming_server.py`, which `main` starts."""
 import emberjson
+import floki
 from floki.callbacks import FileUpload
 from floki.data import RequestData
 from floki.errors import RequestError
@@ -687,6 +688,19 @@ def test_stream_outlives_its_session() raises -> None:
     while case .some(_) = response.next_event():
         count += 1
     assert_equal(count, 3)
+
+
+def test_free_functions_stream() raises -> None:
+    # Each makes a session of its own, which is gone by the time the body is read.
+    var events = floki.get[stream=True](_url("/events"))
+    var count = 0
+    while case .some(_) = events.next_event():
+        count += 1
+    assert_equal(count, 3)
+    var echo = floki.post[stream=True](_url("/echo"), data="BODY".as_bytes(), headers={"Content-Type": "text/plain"})
+    assert_equal(_text(echo), "POST text/plain BODY")
+    var options = floki.options[stream=True](_url("/echo"))
+    assert_equal(_text(options), "OPTIONS - ")
 
 
 def test_stream_in_a_with_block() raises -> None:

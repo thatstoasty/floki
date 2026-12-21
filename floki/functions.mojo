@@ -9,12 +9,13 @@ from floki.proxy import Proxy
 from floki.response import Response
 from floki.retry import Retry
 from floki.session import RequestData, Session
+from floki.streaming import StreamingResponse
 from floki.timeout import Timeout
 from floki.tls import TLS
 
 
 def get[
-    A: Auth = NoAuth, //
+    A: Auth = NoAuth, //, stream: Bool = False
 ](
     var url: String,
     var headers: Headers = Headers(),
@@ -24,11 +25,13 @@ def get[
     var proxy: Optional[Proxy] = None,
     var tls: Optional[TLS] = None,
     auth: A = NoAuth(),
-) raises RequestError -> Response:
+) raises RequestError -> StreamingResponse if stream else Response:
     """Sends a GET request to the specified URL.
 
     Parameters:
         A: The concrete `Auth` scheme type, inferred from `auth`.
+        stream: Whether to return as soon as the response's headers arrive, as a `StreamingResponse` whose body
+            is read while it arrives. See `StreamingResponse` for how timeouts and retries apply then.
 
     Args:
         url: The URL to which the request is sent.
@@ -41,7 +44,8 @@ def get[
         auth: The authentication scheme to apply to the request. By default, none.
 
     Returns:
-        The received response as an `Response` object.
+        The response: buffered whole, or a `StreamingResponse` whose body is read while it arrives if `stream`
+        is true.
 
     Raises:
         RequestError: If the request fails.
@@ -56,7 +60,7 @@ def get[
     ```
     """
     var session = Session(timeout=timeout^, retry=retry^, proxy=proxy^, tls=tls^)
-    return session.get(
+    return session.get[stream=stream](
         url=url,
         headers=headers^,
         query_parameters=query_parameters,
@@ -65,7 +69,7 @@ def get[
 
 
 def post[
-    A: Auth = NoAuth, //
+    A: Auth = NoAuth, //, stream: Bool = False
 ](
     var url: String,
     var headers: Headers = Headers(),
@@ -76,11 +80,13 @@ def post[
     var tls: Optional[TLS] = None,
     query_parameters: Dict[String, String] = {},
     auth: A = NoAuth(),
-) raises RequestError -> Response:
+) raises RequestError -> StreamingResponse if stream else Response:
     """Sends a POST request to the specified URL.
 
     Parameters:
         A: The concrete `Auth` scheme type, inferred from `auth`.
+        stream: Whether to return as soon as the response's headers arrive, as a `StreamingResponse` whose body
+            is read while it arrives. See `StreamingResponse` for how timeouts and retries apply then.
 
     Args:
         url: The URL to which the request is sent.
@@ -94,7 +100,8 @@ def post[
         auth: The authentication scheme to apply to the request. By default, none.
 
     Returns:
-        The received response as an `Response` object.
+        The response: buffered whole, or a `StreamingResponse` whose body is read while it arrives if `stream`
+        is true.
 
     Raises:
         RequestError: If the data cannot be serialized to JSON or if the request fails.
@@ -108,7 +115,7 @@ def post[
     ```
     """
     var session = Session(timeout=timeout^, retry=retry^, proxy=proxy^, tls=tls^)
-    return session.post(
+    return session.post[stream=stream](
         url=url,
         headers=headers^,
         query_parameters=query_parameters,
@@ -118,7 +125,7 @@ def post[
 
 
 def post[
-    D: Deinitable, A: Auth = NoAuth, //
+    D: Deinitable, A: Auth = NoAuth, //, stream: Bool = False
 ](
     var url: String,
     data: D,
@@ -129,7 +136,7 @@ def post[
     var tls: Optional[TLS] = None,
     query_parameters: Dict[String, String] = {},
     auth: A = NoAuth(),
-) raises RequestError -> Response:
+) raises RequestError -> StreamingResponse if stream else Response:
     """Sends a POST request with a body to the specified URL.
 
     `data` is sent as by `Session.post`: a `String`, `StringSpan` or `Span[Byte]` as it is, a `FormData` as encoded form fields, a `FileHandle`
@@ -138,6 +145,8 @@ def post[
     Parameters:
         D: The type of `data`.
         A: The concrete `Auth` scheme type, inferred from `auth`.
+        stream: Whether to return as soon as the response's headers arrive, as a `StreamingResponse` whose body
+            is read while it arrives. See `StreamingResponse` for how timeouts and retries apply then.
 
     Args:
         url: The URL to which the request is sent.
@@ -151,7 +160,8 @@ def post[
         auth: The authentication scheme to apply to the request. By default, none.
 
     Returns:
-        The received response as an `Response` object.
+        The response: buffered whole, or a `StreamingResponse` whose body is read while it arrives if `stream`
+        is true.
 
     Raises:
         RequestError: If the body cannot be produced, or the request fails.
@@ -168,7 +178,7 @@ def post[
     ```
     """
     var session = Session(timeout=timeout^, retry=retry^, proxy=proxy^, tls=tls^)
-    return session.post(
+    return session.post[stream=stream](
         url=url,
         headers=headers^,
         query_parameters=query_parameters,
@@ -178,7 +188,7 @@ def post[
 
 
 def query[
-    A: Auth = NoAuth, //
+    A: Auth = NoAuth, //, stream: Bool = False
 ](
     var url: String,
     var headers: Headers = Headers(),
@@ -189,7 +199,7 @@ def query[
     var tls: Optional[TLS] = None,
     query_parameters: Dict[String, String] = {},
     auth: A = NoAuth(),
-) raises RequestError -> Response:
+) raises RequestError -> StreamingResponse if stream else Response:
     """Sends a QUERY request to the specified URL.
 
     QUERY (RFC 10008) is safe and idempotent like GET, but carries its query in the request
@@ -197,6 +207,8 @@ def query[
 
     Parameters:
         A: The concrete `Auth` scheme type, inferred from `auth`.
+        stream: Whether to return as soon as the response's headers arrive, as a `StreamingResponse` whose body
+            is read while it arrives. See `StreamingResponse` for how timeouts and retries apply then.
 
     Args:
         url: The URL to which the request is sent.
@@ -210,7 +222,8 @@ def query[
         auth: The authentication scheme to apply to the request. By default, none.
 
     Returns:
-        The received response as an `Response` object.
+        The response: buffered whole, or a `StreamingResponse` whose body is read while it arrives if `stream`
+        is true.
 
     Raises:
         RequestError: If the data cannot be serialized to JSON or if the request fails.
@@ -224,7 +237,7 @@ def query[
     ```
     """
     var session = Session(timeout=timeout^, retry=retry^, proxy=proxy^, tls=tls^)
-    return session.query(
+    return session.query[stream=stream](
         url=url,
         headers=headers^,
         query_parameters=query_parameters,
@@ -234,7 +247,7 @@ def query[
 
 
 def query[
-    D: Deinitable, A: Auth = NoAuth, //
+    D: Deinitable, A: Auth = NoAuth, //, stream: Bool = False
 ](
     var url: String,
     data: D,
@@ -245,7 +258,7 @@ def query[
     var tls: Optional[TLS] = None,
     query_parameters: Dict[String, String] = {},
     auth: A = NoAuth(),
-) raises RequestError -> Response:
+) raises RequestError -> StreamingResponse if stream else Response:
     """Sends a QUERY request with a body to the specified URL.
 
     `data` is sent as by `Session.query`: a `String`, `StringSpan` or `Span[Byte]` as it is, a `FormData` as encoded form fields, a `FileHandle`
@@ -254,6 +267,8 @@ def query[
     Parameters:
         D: The type of `data`.
         A: The concrete `Auth` scheme type, inferred from `auth`.
+        stream: Whether to return as soon as the response's headers arrive, as a `StreamingResponse` whose body
+            is read while it arrives. See `StreamingResponse` for how timeouts and retries apply then.
 
     Args:
         url: The URL to which the request is sent.
@@ -267,7 +282,8 @@ def query[
         auth: The authentication scheme to apply to the request. By default, none.
 
     Returns:
-        The received response as an `Response` object.
+        The response: buffered whole, or a `StreamingResponse` whose body is read while it arrives if `stream`
+        is true.
 
     Raises:
         RequestError: If the body cannot be produced, or the request fails.
@@ -284,7 +300,7 @@ def query[
     ```
     """
     var session = Session(timeout=timeout^, retry=retry^, proxy=proxy^, tls=tls^)
-    return session.query(
+    return session.query[stream=stream](
         url=url,
         headers=headers^,
         query_parameters=query_parameters,
@@ -294,7 +310,7 @@ def query[
 
 
 def put[
-    A: Auth = NoAuth, //
+    A: Auth = NoAuth, //, stream: Bool = False
 ](
     var url: String,
     var headers: Headers = Headers(),
@@ -305,11 +321,13 @@ def put[
     var tls: Optional[TLS] = None,
     query_parameters: Dict[String, String] = {},
     auth: A = NoAuth(),
-) raises RequestError -> Response:
+) raises RequestError -> StreamingResponse if stream else Response:
     """Sends a PUT request to the specified URL.
 
     Parameters:
         A: The concrete `Auth` scheme type, inferred from `auth`.
+        stream: Whether to return as soon as the response's headers arrive, as a `StreamingResponse` whose body
+            is read while it arrives. See `StreamingResponse` for how timeouts and retries apply then.
 
     Args:
         url: The URL to which the request is sent.
@@ -323,7 +341,8 @@ def put[
         auth: The authentication scheme to apply to the request. By default, none.
 
     Returns:
-        The received response as an `Response` object.
+        The response: buffered whole, or a `StreamingResponse` whose body is read while it arrives if `stream`
+        is true.
 
     Raises:
         RequestError: If the data cannot be serialized to JSON or if the request fails.
@@ -337,7 +356,7 @@ def put[
     ```
     """
     var session = Session(timeout=timeout^, retry=retry^, proxy=proxy^, tls=tls^)
-    return session.put(
+    return session.put[stream=stream](
         url=url,
         headers=headers^,
         query_parameters=query_parameters,
@@ -347,7 +366,7 @@ def put[
 
 
 def put[
-    D: Deinitable, A: Auth = NoAuth, //
+    D: Deinitable, A: Auth = NoAuth, //, stream: Bool = False
 ](
     var url: String,
     data: D,
@@ -358,7 +377,7 @@ def put[
     var tls: Optional[TLS] = None,
     query_parameters: Dict[String, String] = {},
     auth: A = NoAuth(),
-) raises RequestError -> Response:
+) raises RequestError -> StreamingResponse if stream else Response:
     """Sends a PUT request with a body to the specified URL.
 
     `data` is sent as by `Session.put`: a `String`, `StringSpan` or `Span[Byte]` as it is, a `FormData` as encoded form fields, a `FileHandle`
@@ -367,6 +386,8 @@ def put[
     Parameters:
         D: The type of `data`.
         A: The concrete `Auth` scheme type, inferred from `auth`.
+        stream: Whether to return as soon as the response's headers arrive, as a `StreamingResponse` whose body
+            is read while it arrives. See `StreamingResponse` for how timeouts and retries apply then.
 
     Args:
         url: The URL to which the request is sent.
@@ -380,7 +401,8 @@ def put[
         auth: The authentication scheme to apply to the request. By default, none.
 
     Returns:
-        The received response as an `Response` object.
+        The response: buffered whole, or a `StreamingResponse` whose body is read while it arrives if `stream`
+        is true.
 
     Raises:
         RequestError: If the body cannot be produced, or the request fails.
@@ -397,7 +419,7 @@ def put[
     ```
     """
     var session = Session(timeout=timeout^, retry=retry^, proxy=proxy^, tls=tls^)
-    return session.put(
+    return session.put[stream=stream](
         url=url,
         headers=headers^,
         query_parameters=query_parameters,
@@ -407,7 +429,7 @@ def put[
 
 
 def delete[
-    A: Auth = NoAuth, //
+    A: Auth = NoAuth, //, stream: Bool = False
 ](
     var url: String,
     var headers: Headers = Headers(),
@@ -417,11 +439,13 @@ def delete[
     var tls: Optional[TLS] = None,
     query_parameters: Dict[String, String] = {},
     auth: A = NoAuth(),
-) raises RequestError -> Response:
+) raises RequestError -> StreamingResponse if stream else Response:
     """Sends a DELETE request to the specified URL.
 
     Parameters:
         A: The concrete `Auth` scheme type, inferred from `auth`.
+        stream: Whether to return as soon as the response's headers arrive, as a `StreamingResponse` whose body
+            is read while it arrives. See `StreamingResponse` for how timeouts and retries apply then.
 
     Args:
         url: The URL to which the request is sent.
@@ -434,7 +458,8 @@ def delete[
         auth: The authentication scheme to apply to the request. By default, none.
 
     Returns:
-        The received response as an `Response` object.
+        The response: buffered whole, or a `StreamingResponse` whose body is read while it arrives if `stream`
+        is true.
 
     Raises:
         RequestError: If the request fails.
@@ -448,7 +473,7 @@ def delete[
     ```
     """
     var session = Session(timeout=timeout^, retry=retry^, proxy=proxy^, tls=tls^)
-    return session.delete(
+    return session.delete[stream=stream](
         url=url,
         headers=headers^,
         query_parameters=query_parameters,
@@ -457,7 +482,7 @@ def delete[
 
 
 def patch[
-    A: Auth = NoAuth, //
+    A: Auth = NoAuth, //, stream: Bool = False
 ](
     var url: String,
     var headers: Headers = Headers(),
@@ -468,11 +493,13 @@ def patch[
     var tls: Optional[TLS] = None,
     query_parameters: Dict[String, String] = {},
     auth: A = NoAuth(),
-) raises RequestError -> Response:
+) raises RequestError -> StreamingResponse if stream else Response:
     """Sends a PATCH request to the specified URL.
 
     Parameters:
         A: The concrete `Auth` scheme type, inferred from `auth`.
+        stream: Whether to return as soon as the response's headers arrive, as a `StreamingResponse` whose body
+            is read while it arrives. See `StreamingResponse` for how timeouts and retries apply then.
 
     Args:
         url: The URL to which the request is sent.
@@ -486,7 +513,8 @@ def patch[
         auth: The authentication scheme to apply to the request. By default, none.
 
     Returns:
-        The received response as an `Response` object.
+        The response: buffered whole, or a `StreamingResponse` whose body is read while it arrives if `stream`
+        is true.
 
     Raises:
         RequestError: If the data cannot be serialized to JSON or if the request fails.
@@ -500,7 +528,7 @@ def patch[
     ```
     """
     var session = Session(timeout=timeout^, retry=retry^, proxy=proxy^, tls=tls^)
-    return session.patch(
+    return session.patch[stream=stream](
         url=url,
         headers=headers^,
         query_parameters=query_parameters,
@@ -510,7 +538,7 @@ def patch[
 
 
 def patch[
-    D: Deinitable, A: Auth = NoAuth, //
+    D: Deinitable, A: Auth = NoAuth, //, stream: Bool = False
 ](
     var url: String,
     data: D,
@@ -521,7 +549,7 @@ def patch[
     var tls: Optional[TLS] = None,
     query_parameters: Dict[String, String] = {},
     auth: A = NoAuth(),
-) raises RequestError -> Response:
+) raises RequestError -> StreamingResponse if stream else Response:
     """Sends a PATCH request with a body to the specified URL.
 
     `data` is sent as by `Session.patch`: a `String`, `StringSpan` or `Span[Byte]` as it is, a `FormData` as encoded form fields, a `FileHandle`
@@ -530,6 +558,8 @@ def patch[
     Parameters:
         D: The type of `data`.
         A: The concrete `Auth` scheme type, inferred from `auth`.
+        stream: Whether to return as soon as the response's headers arrive, as a `StreamingResponse` whose body
+            is read while it arrives. See `StreamingResponse` for how timeouts and retries apply then.
 
     Args:
         url: The URL to which the request is sent.
@@ -543,7 +573,8 @@ def patch[
         auth: The authentication scheme to apply to the request. By default, none.
 
     Returns:
-        The received response as an `Response` object.
+        The response: buffered whole, or a `StreamingResponse` whose body is read while it arrives if `stream`
+        is true.
 
     Raises:
         RequestError: If the body cannot be produced, or the request fails.
@@ -560,7 +591,7 @@ def patch[
     ```
     """
     var session = Session(timeout=timeout^, retry=retry^, proxy=proxy^, tls=tls^)
-    return session.patch(
+    return session.patch[stream=stream](
         url=url,
         headers=headers^,
         query_parameters=query_parameters,
@@ -620,7 +651,7 @@ def head[
 
 
 def options[
-    A: Auth = NoAuth, //
+    A: Auth = NoAuth, //, stream: Bool = False
 ](
     var url: String,
     var headers: Headers = Headers(),
@@ -630,11 +661,13 @@ def options[
     var tls: Optional[TLS] = None,
     query_parameters: Dict[String, String] = {},
     auth: A = NoAuth(),
-) raises RequestError -> Response:
+) raises RequestError -> StreamingResponse if stream else Response:
     """Sends an OPTIONS request to the specified URL.
 
     Parameters:
         A: The concrete `Auth` scheme type, inferred from `auth`.
+        stream: Whether to return as soon as the response's headers arrive, as a `StreamingResponse` whose body
+            is read while it arrives. See `StreamingResponse` for how timeouts and retries apply then.
 
     Args:
         url: The URL to which the request is sent.
@@ -647,7 +680,8 @@ def options[
         auth: The authentication scheme to apply to the request. By default, none.
 
     Returns:
-        The received response as an `Response` object.
+        The response: buffered whole, or a `StreamingResponse` whose body is read while it arrives if `stream`
+        is true.
 
     Raises:
         RequestError: If the request fails.
@@ -661,7 +695,7 @@ def options[
     ```
     """
     var session = Session(timeout=timeout^, retry=retry^, proxy=proxy^, tls=tls^)
-    return session.options(
+    return session.options[stream=stream](
         url=url,
         headers=headers^,
         query_parameters=query_parameters,
