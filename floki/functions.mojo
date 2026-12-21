@@ -23,7 +23,7 @@ def get[
     var retry: Optional[Retry] = None,
     var proxy: Optional[Proxy] = None,
     var tls: Optional[TLS] = None,
-    auth: Optional[A] = None,
+    auth: A = NoAuth(),
 ) raises RequestError -> Response:
     """Sends a GET request to the specified URL.
 
@@ -38,7 +38,7 @@ def get[
         retry: An optional retry policy for the request.
         proxy: An optional proxy configuration for the request.
         tls: TLS verification settings for the request, or `None` for the defaults.
-        auth: An optional authentication scheme to apply to the request.
+        auth: The authentication scheme to apply to the request. By default, none.
 
     Returns:
         The received response as an `Response` object.
@@ -75,7 +75,7 @@ def post[
     var proxy: Optional[Proxy] = None,
     var tls: Optional[TLS] = None,
     query_parameters: Dict[String, String] = {},
-    auth: Optional[A] = None,
+    auth: A = NoAuth(),
 ) raises RequestError -> Response:
     """Sends a POST request to the specified URL.
 
@@ -91,7 +91,7 @@ def post[
         proxy: An optional proxy configuration for the request.
         tls: TLS verification settings for the request, or `None` for the defaults.
         query_parameters: Query parameters to include in the request URL.
-        auth: An optional authentication scheme to apply to the request.
+        auth: The authentication scheme to apply to the request. By default, none.
 
     Returns:
         The received response as an `Response` object.
@@ -128,7 +128,7 @@ def post[
     var proxy: Optional[Proxy] = None,
     var tls: Optional[TLS] = None,
     query_parameters: Dict[String, String] = {},
-    auth: Optional[A] = None,
+    auth: A = NoAuth(),
 ) raises RequestError -> Response:
     """Sends a POST request with a body to the specified URL.
 
@@ -148,7 +148,7 @@ def post[
         proxy: An optional proxy configuration for the request.
         tls: TLS verification settings for the request, or `None` for the defaults.
         query_parameters: Query parameters to include in the request URL.
-        auth: An optional authentication scheme to apply to the request.
+        auth: The authentication scheme to apply to the request. By default, none.
 
     Returns:
         The received response as an `Response` object.
@@ -188,7 +188,7 @@ def query[
     var proxy: Optional[Proxy] = None,
     var tls: Optional[TLS] = None,
     query_parameters: Dict[String, String] = {},
-    auth: Optional[A] = None,
+    auth: A = NoAuth(),
 ) raises RequestError -> Response:
     """Sends a QUERY request to the specified URL.
 
@@ -207,7 +207,7 @@ def query[
         proxy: An optional proxy configuration for the request.
         tls: TLS verification settings for the request, or `None` for the defaults.
         query_parameters: Query parameters to include in the request URL.
-        auth: An optional authentication scheme to apply to the request.
+        auth: The authentication scheme to apply to the request. By default, none.
 
     Returns:
         The received response as an `Response` object.
@@ -244,7 +244,7 @@ def query[
     var proxy: Optional[Proxy] = None,
     var tls: Optional[TLS] = None,
     query_parameters: Dict[String, String] = {},
-    auth: Optional[A] = None,
+    auth: A = NoAuth(),
 ) raises RequestError -> Response:
     """Sends a QUERY request with a body to the specified URL.
 
@@ -264,7 +264,7 @@ def query[
         proxy: An optional proxy configuration for the request.
         tls: TLS verification settings for the request, or `None` for the defaults.
         query_parameters: Query parameters to include in the request URL.
-        auth: An optional authentication scheme to apply to the request.
+        auth: The authentication scheme to apply to the request. By default, none.
 
     Returns:
         The received response as an `Response` object.
@@ -304,7 +304,7 @@ def put[
     var proxy: Optional[Proxy] = None,
     var tls: Optional[TLS] = None,
     query_parameters: Dict[String, String] = {},
-    auth: Optional[A] = None,
+    auth: A = NoAuth(),
 ) raises RequestError -> Response:
     """Sends a PUT request to the specified URL.
 
@@ -320,7 +320,7 @@ def put[
         proxy: An optional proxy configuration for the request.
         tls: TLS verification settings for the request, or `None` for the defaults.
         query_parameters: Query parameters to include in the request URL.
-        auth: An optional authentication scheme to apply to the request.
+        auth: The authentication scheme to apply to the request. By default, none.
 
     Returns:
         The received response as an `Response` object.
@@ -357,7 +357,7 @@ def put[
     var proxy: Optional[Proxy] = None,
     var tls: Optional[TLS] = None,
     query_parameters: Dict[String, String] = {},
-    auth: Optional[A] = None,
+    auth: A = NoAuth(),
 ) raises RequestError -> Response:
     """Sends a PUT request with a body to the specified URL.
 
@@ -377,7 +377,7 @@ def put[
         proxy: An optional proxy configuration for the request.
         tls: TLS verification settings for the request, or `None` for the defaults.
         query_parameters: Query parameters to include in the request URL.
-        auth: An optional authentication scheme to apply to the request.
+        auth: The authentication scheme to apply to the request. By default, none.
 
     Returns:
         The received response as an `Response` object.
@@ -416,7 +416,7 @@ def delete[
     var proxy: Optional[Proxy] = None,
     var tls: Optional[TLS] = None,
     query_parameters: Dict[String, String] = {},
-    auth: Optional[A] = None,
+    auth: A = NoAuth(),
 ) raises RequestError -> Response:
     """Sends a DELETE request to the specified URL.
 
@@ -431,7 +431,7 @@ def delete[
         proxy: An optional proxy configuration for the request.
         tls: TLS verification settings for the request, or `None` for the defaults.
         query_parameters: Query parameters to include in the request URL.
-        auth: An optional authentication scheme to apply to the request.
+        auth: The authentication scheme to apply to the request. By default, none.
 
     Returns:
         The received response as an `Response` object.
@@ -467,7 +467,7 @@ def patch[
     var proxy: Optional[Proxy] = None,
     var tls: Optional[TLS] = None,
     query_parameters: Dict[String, String] = {},
-    auth: Optional[A] = None,
+    auth: A = NoAuth(),
 ) raises RequestError -> Response:
     """Sends a PATCH request to the specified URL.
 
@@ -483,7 +483,7 @@ def patch[
         proxy: An optional proxy configuration for the request.
         tls: TLS verification settings for the request, or `None` for the defaults.
         query_parameters: Query parameters to include in the request URL.
-        auth: An optional authentication scheme to apply to the request.
+        auth: The authentication scheme to apply to the request. By default, none.
 
     Returns:
         The received response as an `Response` object.
@@ -520,7 +520,7 @@ def patch[
     var proxy: Optional[Proxy] = None,
     var tls: Optional[TLS] = None,
     query_parameters: Dict[String, String] = {},
-    auth: Optional[A] = None,
+    auth: A = NoAuth(),
 ) raises RequestError -> Response:
     """Sends a PATCH request with a body to the specified URL.
 
@@ -540,7 +540,7 @@ def patch[
         proxy: An optional proxy configuration for the request.
         tls: TLS verification settings for the request, or `None` for the defaults.
         query_parameters: Query parameters to include in the request URL.
-        auth: An optional authentication scheme to apply to the request.
+        auth: The authentication scheme to apply to the request. By default, none.
 
     Returns:
         The received response as an `Response` object.
@@ -579,7 +579,7 @@ def head[
     var proxy: Optional[Proxy] = None,
     var tls: Optional[TLS] = None,
     query_parameters: Dict[String, String] = {},
-    auth: Optional[A] = None,
+    auth: A = NoAuth(),
 ) raises RequestError -> Response:
     """Sends a HEAD request to the specified URL.
 
@@ -594,7 +594,7 @@ def head[
         proxy: An optional proxy configuration for the request.
         tls: TLS verification settings for the request, or `None` for the defaults.
         query_parameters: Query parameters to include in the request URL.
-        auth: An optional authentication scheme to apply to the request.
+        auth: The authentication scheme to apply to the request. By default, none.
 
     Returns:
         The received response as an `Response` object.
@@ -629,7 +629,7 @@ def options[
     var proxy: Optional[Proxy] = None,
     var tls: Optional[TLS] = None,
     query_parameters: Dict[String, String] = {},
-    auth: Optional[A] = None,
+    auth: A = NoAuth(),
 ) raises RequestError -> Response:
     """Sends an OPTIONS request to the specified URL.
 
@@ -644,7 +644,7 @@ def options[
         proxy: An optional proxy configuration for the request.
         tls: TLS verification settings for the request, or `None` for the defaults.
         query_parameters: Query parameters to include in the request URL.
-        auth: An optional authentication scheme to apply to the request.
+        auth: The authentication scheme to apply to the request. By default, none.
 
     Returns:
         The received response as an `Response` object.

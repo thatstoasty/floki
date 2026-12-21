@@ -272,7 +272,7 @@ def _configure[
     var headers: Headers,
     data: RequestData[_],
     query_parameters: Dict[String, String],
-    auth: Optional[A],
+    auth: A,
     follow_redirects: Bool,
     session_headers: Headers,
     connect_timeout: Optional[Float64],
@@ -292,7 +292,7 @@ def _configure[
         headers: The request's own headers.
         data: The request body. It must outlive the transfer, and stay in place until then.
         query_parameters: Query parameters to append to the URL.
-        auth: An optional authentication scheme to apply to the request.
+        auth: The authentication scheme to apply to the request.
         follow_redirects: Whether to follow redirects.
         session_headers: The session's headers, which the request's own take precedence over.
         connect_timeout: The longest the connection phase may take, in seconds.
@@ -366,11 +366,9 @@ def _configure[
                 stage = "Failed to set TLS CA path:"
                 _ = easy.ca_path(ca_path)
 
-        # Apply the authentication scheme. A per-request auth takes precedence
-        # over the session-level default. Headers already present on the
-        # request take precedence over auth-supplied headers.
-        if case .some(req_auth) = auth:
-            req_auth.apply(headers)
+        # Apply the authentication scheme, which is `NoAuth` unless the request names one.
+        # Headers already present on the request take precedence over auth-supplied headers.
+        auth.apply(headers)
 
         # Add the session's headers, except those set on the request, which take precedence.
         stage = "Failed to set HTTP headers:"
@@ -494,7 +492,7 @@ struct Session:
         var headers: Headers,
         data: RequestData[_],
         query_parameters: Dict[String, String] = {},
-        auth: Optional[A] = None,
+        auth: A = NoAuth(),
         allow_redirects: Optional[Bool] = None,
     ) raises RequestError -> Response:
         """Sends an HTTP request whose body is already a `RequestData`, and returns the response.
@@ -510,7 +508,7 @@ struct Session:
             headers: A dictionary of HTTP headers to include in the request.
             data: An optional `RequestData` variant representing the request body.
             query_parameters: An optional dictionary of query parameters to include in the URL. Appended to the request URL regardless of HTTP method.
-            auth: An optional authentication scheme to apply to the request.
+            auth: The authentication scheme to apply to the request.
             allow_redirects: Per-request override for following redirects; falls back to the session default when None.
 
         Returns:
@@ -616,7 +614,7 @@ struct Session:
         var headers: Headers,
         data: D,
         query_parameters: Dict[String, String] = {},
-        auth: Optional[A] = None,
+        auth: A = NoAuth(),
         allow_redirects: Optional[Bool] = None,
     ) raises RequestError -> Response:
         """Sends an HTTP request and returns the corresponding response.
@@ -636,7 +634,7 @@ struct Session:
             headers: HTTP headers to include in the request.
             data: The body of the request.
             query_parameters: Query parameters to include in the request URL, regardless of HTTP method.
-            auth: An optional authentication scheme to apply to the request.
+            auth: The authentication scheme to apply to the request. By default, none.
             allow_redirects: Per-request override for following redirects; falls back to the session default when None.
 
         Returns:
@@ -673,7 +671,7 @@ struct Session:
         var url: String,
         var headers: Headers = Headers(),
         query_parameters: Dict[String, String] = {},
-        auth: Optional[A] = None,
+        auth: A = NoAuth(),
         allow_redirects: Optional[Bool] = None,
     ) raises RequestError -> StreamingResponse:
         """Sends a request, and returns as soon as the response's headers arrive.
@@ -696,7 +694,7 @@ struct Session:
             url: The URL to which the request is sent.
             headers: HTTP headers to include in the request.
             query_parameters: Query parameters to include in the request.
-            auth: An optional authentication scheme to apply to the request.
+            auth: The authentication scheme to apply to the request. By default, none.
             allow_redirects: Per-request override for following redirects; falls back to the session default when None.
 
         Returns:
@@ -727,7 +725,7 @@ struct Session:
         data: emberjson.Object,
         var headers: Headers = Headers(),
         query_parameters: Dict[String, String] = {},
-        auth: Optional[A] = None,
+        auth: A = NoAuth(),
         allow_redirects: Optional[Bool] = None,
     ) raises RequestError -> StreamingResponse:
         """Sends a request with a JSON object, and returns as soon as the response's headers arrive.
@@ -743,7 +741,7 @@ struct Session:
             data: The JSON object to send.
             headers: HTTP headers to include in the request.
             query_parameters: Query parameters to include in the request.
-            auth: An optional authentication scheme to apply to the request.
+            auth: The authentication scheme to apply to the request. By default, none.
             allow_redirects: Per-request override for following redirects; falls back to the session default when None.
 
         Returns:
@@ -775,7 +773,7 @@ struct Session:
         data: D,
         var headers: Headers = Headers(),
         query_parameters: Dict[String, String] = {},
-        auth: Optional[A] = None,
+        auth: A = NoAuth(),
         allow_redirects: Optional[Bool] = None,
     ) raises RequestError -> StreamingResponse:
         """Sends a request with a body, and returns as soon as the response's headers arrive.
@@ -795,7 +793,7 @@ struct Session:
             data: The body of the request.
             headers: HTTP headers to include in the request.
             query_parameters: Query parameters to include in the request.
-            auth: An optional authentication scheme to apply to the request.
+            auth: The authentication scheme to apply to the request. By default, none.
             allow_redirects: Per-request override for following redirects; falls back to the session default when None.
 
         Returns:
@@ -828,7 +826,7 @@ struct Session:
         var headers: Headers,
         var body: RequestBody,
         query_parameters: Dict[String, String],
-        auth: Optional[A],
+        auth: A,
         allow_redirects: Optional[Bool],
     ) raises RequestError -> StreamingResponse:
         """Sends a request, and returns as soon as the response's headers arrive.
@@ -842,7 +840,7 @@ struct Session:
             headers: HTTP headers to include in the request.
             body: The request's body.
             query_parameters: Query parameters to include in the request.
-            auth: An optional authentication scheme to apply to the request.
+            auth: The authentication scheme to apply to the request.
             allow_redirects: Per-request override for following redirects.
 
         Returns:
@@ -938,7 +936,7 @@ struct Session:
         var url: String,
         var headers: Headers = Headers(),
         query_parameters: Dict[String, String] = {},
-        auth: Optional[A] = None,
+        auth: A = NoAuth(),
         allow_redirects: Optional[Bool] = None,
     ) raises RequestError -> Response:
         """Sends a GET request to the specified URL.
@@ -950,7 +948,7 @@ struct Session:
             url: The URL to which the request is sent.
             headers: HTTP headers to include in the request.
             query_parameters: Query parameters to include in the request.
-            auth: An optional authentication scheme to apply to the request.
+            auth: The authentication scheme to apply to the request. By default, none.
             allow_redirects: Per-request override for following redirects; falls back to the session default when None.
 
         Returns:
@@ -986,7 +984,7 @@ struct Session:
         var headers: Headers = Headers(),
         data: emberjson.Object = {},
         query_parameters: Dict[String, String] = {},
-        auth: Optional[A] = None,
+        auth: A = NoAuth(),
         allow_redirects: Optional[Bool] = None,
     ) raises RequestError -> Response:
         """Sends a POST request to the specified URL.
@@ -999,7 +997,7 @@ struct Session:
             headers: HTTP headers to include in the request.
             data: The data to include in the body of the POST request.
             query_parameters: Query parameters to include in the request URL.
-            auth: An optional authentication scheme to apply to the request.
+            auth: The authentication scheme to apply to the request. By default, none.
             allow_redirects: Per-request override for following redirects; falls back to the session default when None.
 
         Returns:
@@ -1027,7 +1025,7 @@ struct Session:
         data: D,
         var headers: Headers = Headers(),
         query_parameters: Dict[String, String] = {},
-        auth: Optional[A] = None,
+        auth: A = NoAuth(),
         allow_redirects: Optional[Bool] = None,
     ) raises RequestError -> Response:
         """Sends a POST request with a body to the specified URL.
@@ -1052,7 +1050,7 @@ struct Session:
             data: The body of the request.
             headers: HTTP headers to include in the request.
             query_parameters: Query parameters to include in the request URL.
-            auth: An optional authentication scheme to apply to the request.
+            auth: The authentication scheme to apply to the request. By default, none.
             allow_redirects: Per-request override for following redirects; falls back to the session default when None.
 
         Returns:
@@ -1089,7 +1087,7 @@ struct Session:
         var headers: Headers = Headers(),
         data: emberjson.Object = {},
         query_parameters: Dict[String, String] = {},
-        auth: Optional[A] = None,
+        auth: A = NoAuth(),
         allow_redirects: Optional[Bool] = None,
     ) raises RequestError -> Response:
         """Sends a QUERY request to the specified URL.
@@ -1105,7 +1103,7 @@ struct Session:
             headers: HTTP headers to include in the request.
             data: The data to include in the body of the QUERY request.
             query_parameters: Query parameters to include in the request URL.
-            auth: An optional authentication scheme to apply to the request.
+            auth: The authentication scheme to apply to the request. By default, none.
             allow_redirects: Per-request override for following redirects; falls back to the session default when None.
 
         Returns:
@@ -1133,7 +1131,7 @@ struct Session:
         data: D,
         var headers: Headers = Headers(),
         query_parameters: Dict[String, String] = {},
-        auth: Optional[A] = None,
+        auth: A = NoAuth(),
         allow_redirects: Optional[Bool] = None,
     ) raises RequestError -> Response:
         """Sends a QUERY request with a body to the specified URL.
@@ -1158,7 +1156,7 @@ struct Session:
             data: The body of the request.
             headers: HTTP headers to include in the request.
             query_parameters: Query parameters to include in the request URL.
-            auth: An optional authentication scheme to apply to the request.
+            auth: The authentication scheme to apply to the request. By default, none.
             allow_redirects: Per-request override for following redirects; falls back to the session default when None.
 
         Returns:
@@ -1195,7 +1193,7 @@ struct Session:
         var headers: Headers = Headers(),
         data: emberjson.Object = {},
         query_parameters: Dict[String, String] = {},
-        auth: Optional[A] = None,
+        auth: A = NoAuth(),
         allow_redirects: Optional[Bool] = None,
     ) raises RequestError -> Response:
         """Sends a PUT request to the specified URL.
@@ -1208,7 +1206,7 @@ struct Session:
             headers: HTTP headers to include in the request.
             data: The data to include in the body of the PUT request.
             query_parameters: Query parameters to include in the request URL.
-            auth: An optional authentication scheme to apply to the request.
+            auth: The authentication scheme to apply to the request. By default, none.
             allow_redirects: Per-request override for following redirects; falls back to the session default when None.
 
         Returns:
@@ -1236,7 +1234,7 @@ struct Session:
         data: D,
         var headers: Headers = Headers(),
         query_parameters: Dict[String, String] = {},
-        auth: Optional[A] = None,
+        auth: A = NoAuth(),
         allow_redirects: Optional[Bool] = None,
     ) raises RequestError -> Response:
         """Sends a PUT request with a body to the specified URL.
@@ -1261,7 +1259,7 @@ struct Session:
             data: The body of the request.
             headers: HTTP headers to include in the request.
             query_parameters: Query parameters to include in the request URL.
-            auth: An optional authentication scheme to apply to the request.
+            auth: The authentication scheme to apply to the request. By default, none.
             allow_redirects: Per-request override for following redirects; falls back to the session default when None.
 
         Returns:
@@ -1297,7 +1295,7 @@ struct Session:
         var url: String,
         var headers: Headers = Headers(),
         query_parameters: Dict[String, String] = {},
-        auth: Optional[A] = None,
+        auth: A = NoAuth(),
         allow_redirects: Optional[Bool] = None,
     ) raises RequestError -> Response:
         """Sends a DELETE request to the specified URL.
@@ -1309,7 +1307,7 @@ struct Session:
             url: The URL to which the request is sent.
             headers: HTTP headers to include in the request.
             query_parameters: Query parameters to include in the request URL.
-            auth: An optional authentication scheme to apply to the request.
+            auth: The authentication scheme to apply to the request. By default, none.
             allow_redirects: Per-request override for following redirects; falls back to the session default when None.
 
         Returns:
@@ -1344,7 +1342,7 @@ struct Session:
         var headers: Headers = Headers(),
         data: emberjson.Object = {},
         query_parameters: Dict[String, String] = {},
-        auth: Optional[A] = None,
+        auth: A = NoAuth(),
         allow_redirects: Optional[Bool] = None,
     ) raises RequestError -> Response:
         """Sends a PATCH request to the specified URL.
@@ -1357,7 +1355,7 @@ struct Session:
             headers: HTTP headers to include in the request.
             data: The data to include in the body of the PATCH request.
             query_parameters: Query parameters to include in the request URL.
-            auth: An optional authentication scheme to apply to the request.
+            auth: The authentication scheme to apply to the request. By default, none.
             allow_redirects: Per-request override for following redirects; falls back to the session default when None.
 
         Returns:
@@ -1385,7 +1383,7 @@ struct Session:
         data: D,
         var headers: Headers = Headers(),
         query_parameters: Dict[String, String] = {},
-        auth: Optional[A] = None,
+        auth: A = NoAuth(),
         allow_redirects: Optional[Bool] = None,
     ) raises RequestError -> Response:
         """Sends a PATCH request with a body to the specified URL.
@@ -1410,7 +1408,7 @@ struct Session:
             data: The body of the request.
             headers: HTTP headers to include in the request.
             query_parameters: Query parameters to include in the request URL.
-            auth: An optional authentication scheme to apply to the request.
+            auth: The authentication scheme to apply to the request. By default, none.
             allow_redirects: Per-request override for following redirects; falls back to the session default when None.
 
         Returns:
@@ -1446,7 +1444,7 @@ struct Session:
         var url: String,
         var headers: Headers = Headers(),
         query_parameters: Dict[String, String] = {},
-        auth: Optional[A] = None,
+        auth: A = NoAuth(),
         allow_redirects: Optional[Bool] = None,
     ) raises RequestError -> Response:
         """Sends a HEAD request to the specified URL.
@@ -1458,7 +1456,7 @@ struct Session:
             url: The URL to which the request is sent.
             headers: HTTP headers to include in the request.
             query_parameters: Query parameters to include in the request URL.
-            auth: An optional authentication scheme to apply to the request.
+            auth: The authentication scheme to apply to the request. By default, none.
             allow_redirects: Per-request override for following redirects; falls back to the session default when None.
 
         Returns:
@@ -1492,7 +1490,7 @@ struct Session:
         var url: String,
         var headers: Headers = Headers(),
         query_parameters: Dict[String, String] = {},
-        auth: Optional[A] = None,
+        auth: A = NoAuth(),
         allow_redirects: Optional[Bool] = None,
     ) raises RequestError -> Response:
         """Sends an OPTIONS request to the specified URL.
@@ -1504,7 +1502,7 @@ struct Session:
             url: The URL to which the request is sent.
             headers: HTTP headers to include in the request.
             query_parameters: Query parameters to include in the request URL.
-            auth: An optional authentication scheme to apply to the request.
+            auth: The authentication scheme to apply to the request. By default, none.
             allow_redirects: Per-request override for following redirects; falls back to the session default when None.
 
         Returns:
