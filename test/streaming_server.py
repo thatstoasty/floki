@@ -5,6 +5,7 @@ or by itself after two minutes in case the tests crash.
 """
 
 import os
+import re
 import select
 import socket
 import threading
@@ -12,6 +13,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 flaky_requests = 0
+REDIRECT_TO_ECHO = re.compile(r"/redirect-(\d{3})")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -41,7 +43,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         global flaky_requests
         path = self.path
-        if path == "/echo":
+        if path == "/echo" or REDIRECT_TO_ECHO.fullmatch(path):
             return self.do_POST()
         elif path == "/events":
             self.head(Content_Type="text/event-stream", Transfer_Encoding="chunked")
@@ -131,6 +133,10 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/redirect":
             self.read_body()
             self.body(b"", 307, Location="/echo")
+        elif redirect := REDIRECT_TO_ECHO.fullmatch(self.path):
+            # `/redirect-301` and so on: any method, with its body, is sent on to `/echo`.
+            self.read_body()
+            self.body(b"", int(redirect[1]), Location="/echo")
         elif self.path == "/flaky":
             data = self.read_body()
             flaky_requests += 1

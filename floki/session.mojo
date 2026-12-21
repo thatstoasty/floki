@@ -189,6 +189,20 @@ def _owned_body[
             raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
 
 
+def _has_body(data: RequestData[_]) -> Bool:
+    """Returns whether a request body has anything to send.
+
+    Args:
+        data: The request body.
+
+    Returns:
+        True for a file, or for bytes that are not empty.
+    """
+    if case .bytes(bytes) = data:
+        return len(bytes) > 0
+    return True
+
+
 def _set_body[method: RequestMethod](mut easy: Easy, data: RequestData[_]) raises RequestError:
     """Sets the request's method and body.
 
@@ -202,13 +216,9 @@ def _set_body[method: RequestMethod](mut easy: Easy, data: RequestData[_]) raise
     Raises:
         RequestError: If libcurl rejects an option, or the request is a HEAD with a body.
     """
-    if method == RequestMethod.head:
+    if method == RequestMethod.head and _has_body(data):
         # A HEAD response has no body, and libcurl cannot send one with the request either.
-        var has_body = True
-        if case .bytes(bytes) = data:
-            has_body = len(bytes) > 0
-        if has_body:
-            raise RequestError("A HEAD request cannot have a body.")
+        raise RequestError("A HEAD request cannot have a body.")
 
     try:
         _set_method_and_body[method](easy, data)
@@ -352,6 +362,11 @@ def _configure[
         comptime match method:
             case .put | .patch | .delete | .query:
                 if follow_redirects:
+                    _follow_method_redirects(easy)
+            case .get | .options:
+                # A body makes libcurl treat these like a POST, which it would turn into a bodiless request after a
+                # 301 or 302, and keep the method of after a 303. Without one, they are followed as they are.
+                if follow_redirects and _has_body(data):
                     _follow_method_redirects(easy)
             case _:
                 pass

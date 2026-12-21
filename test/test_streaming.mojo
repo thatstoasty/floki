@@ -155,6 +155,22 @@ def test_redirect_is_returned_when_not_followed() raises -> None:
     assert_equal(_text(no_location), "choose")
 
 
+def test_get_and_options_keep_their_body_after_a_redirect() raises -> None:
+    # Like other methods, they are repeated with their body, except after a 303, which turns them into a GET.
+    var session = Session()
+    var body = "BODY".as_bytes()
+    for code in ["301", "302", "307", "308"]:
+        var url = _url(String("/redirect-", code))
+        var get = session.send[.get](url, {"Content-Type": "text/plain"}, body)
+        assert_equal(get.as_text(), "GET text/plain BODY")
+        var options = session.send[.options](url, {"Content-Type": "text/plain"}, body)
+        assert_equal(options.as_text(), "OPTIONS text/plain BODY")
+    var after_303 = session.send[.options](_url("/redirect-303"), {"Content-Type": "text/plain"}, body)
+    assert_equal(after_303.as_text(), "GET text/plain ")
+    # Without a body, a GET is sent as one again.
+    assert_equal(session.get(_url("/redirect-301")).as_text(), "GET - ")
+
+
 def test_early_hints_are_not_the_response() raises -> None:
     var session = Session()
     var response = session.get[stream=True](_url("/early-hints"))
