@@ -971,7 +971,7 @@ struct Session:
 
         What is sent depends on the type of `data`:
 
-        - `String`, `StringSpan` or `Span[Byte]`: the bytes as they are.
+        - `String`, `StringSpan`, `Span[Byte]` or `List[Byte]`: the bytes as they are.
         - `FormData`: the encoded fields, as `application/x-www-form-urlencoded`.
         - `FileHandle`: the file's contents from its current position. Its position does not move, and a file that
           cannot be rewound, such as a pipe, is not sent again on a retry.
@@ -1119,7 +1119,7 @@ struct Session:
 
         What is sent depends on the type of `data`:
 
-        - `String`, `StringSpan` or `Span[Byte]`: the bytes as they are.
+        - `String`, `StringSpan`, `Span[Byte]` or `List[Byte]`: the bytes as they are.
         - `FormData`: the encoded fields, as `application/x-www-form-urlencoded`.
         - `FileHandle`: the file's contents from its current position. Its position does not move, and a file that
           cannot be rewound, such as a pipe, is not sent again on a retry.
@@ -1264,7 +1264,7 @@ struct Session:
 
         What is sent depends on the type of `data`:
 
-        - `String`, `StringSpan` or `Span[Byte]`: the bytes as they are.
+        - `String`, `StringSpan`, `Span[Byte]` or `List[Byte]`: the bytes as they are.
         - `FormData`: the encoded fields, as `application/x-www-form-urlencoded`.
         - `FileHandle`: the file's contents from its current position. Its position does not move, and a file that
           cannot be rewound, such as a pipe, is not sent again on a retry.
@@ -1468,7 +1468,7 @@ struct Session:
 
         What is sent depends on the type of `data`:
 
-        - `String`, `StringSpan` or `Span[Byte]`: the bytes as they are.
+        - `String`, `StringSpan`, `Span[Byte]` or `List[Byte]`: the bytes as they are.
         - `FormData`: the encoded fields, as `application/x-www-form-urlencoded`.
         - `FileHandle`: the file's contents from its current position. Its position does not move, and a file that
           cannot be rewound, such as a pipe, is not sent again on a retry.

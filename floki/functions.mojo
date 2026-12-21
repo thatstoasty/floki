@@ -139,7 +139,7 @@ def post[
 ) raises RequestError -> StreamingResponse if stream else Response:
     """Sends a POST request with a body to the specified URL.
 
-    `data` is sent as by `Session.post`: a `String`, `StringSpan` or `Span[Byte]` as it is, a `FormData` as encoded form fields, a `FileHandle`
+    `data` is sent as by `Session.post`: a `String`, `StringSpan`, `Span[Byte]` or `List[Byte]` as it is, a `FormData` as encoded form fields, a `FileHandle`
     as the file's contents, any other `Payload` as what it produces, and anything else as JSON.
 
     Parameters:
@@ -261,7 +261,7 @@ def query[
 ) raises RequestError -> StreamingResponse if stream else Response:
     """Sends a QUERY request with a body to the specified URL.
 
-    `data` is sent as by `Session.query`: a `String`, `StringSpan` or `Span[Byte]` as it is, a `FormData` as encoded form fields, a `FileHandle`
+    `data` is sent as by `Session.query`: a `String`, `StringSpan`, `Span[Byte]` or `List[Byte]` as it is, a `FormData` as encoded form fields, a `FileHandle`
     as the file's contents, any other `Payload` as what it produces, and anything else as JSON.
 
     Parameters:
@@ -380,7 +380,7 @@ def put[
 ) raises RequestError -> StreamingResponse if stream else Response:
     """Sends a PUT request with a body to the specified URL.
 
-    `data` is sent as by `Session.put`: a `String`, `StringSpan` or `Span[Byte]` as it is, a `FormData` as encoded form fields, a `FileHandle`
+    `data` is sent as by `Session.put`: a `String`, `StringSpan`, `Span[Byte]` or `List[Byte]` as it is, a `FormData` as encoded form fields, a `FileHandle`
     as the file's contents, any other `Payload` as what it produces, and anything else as JSON.
 
     Parameters:
@@ -552,7 +552,7 @@ def patch[
 ) raises RequestError -> StreamingResponse if stream else Response:
     """Sends a PATCH request with a body to the specified URL.
 
-    `data` is sent as by `Session.patch`: a `String`, `StringSpan` or `Span[Byte]` as it is, a `FormData` as encoded form fields, a `FileHandle`
+    `data` is sent as by `Session.patch`: a `String`, `StringSpan`, `Span[Byte]` or `List[Byte]` as it is, a `FormData` as encoded form fields, a `FileHandle`
     as the file's contents, any other `Payload` as what it produces, and anything else as JSON.
 
     Parameters:

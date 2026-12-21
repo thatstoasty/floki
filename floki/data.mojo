@@ -252,6 +252,68 @@ __extension Span(Payload):
         return RequestData(bytes.unsafe_origin_cast[ImmOrigin(origin_of(value_origin, storage))]())
 
 
+__extension List(Payload):
+    # An extension cannot conform for one element type only, so this covers every list: bytes are sent as they are,
+    # and any other list as the JSON it would be without this.
+
+    def content_type(self) -> Optional[StaticString]:
+        """Returns no media type for bytes, as the request's headers say what they are, and that of JSON otherwise.
+
+        Returns:
+            `None` for a list of bytes, or `application/json`.
+        """
+        comptime if Self.T == Byte:
+            return None
+        else:
+            return StaticString("application/json")
+
+    def owned_body(self) raises -> RequestBody:
+        """Copies the bytes, or serializes a list of anything else.
+
+        Returns:
+            The body.
+
+        Raises:
+            Error: If the list cannot be serialized.
+        """
+        comptime if Self.T == Byte:
+            return RequestBody(rebind[List[Byte]](self).copy())
+        else:
+            try:
+                return RequestBody(List[Byte](emberjson.to_json(self).as_bytes()))
+            except e:
+                raise Error("Failed to serialize data to JSON: ", e)
+
+    def borrowed_body[
+        value_origin: ImmOrigin, //
+    ](ref[value_origin] self, mut storage: RequestBody) raises -> RequestData[
+        ImmOrigin(origin_of(value_origin, storage))
+    ]:
+        """Borrows the bytes, or serializes a list of anything else and keeps the result in `storage`.
+
+        Parameters:
+            value_origin: The origin of this value.
+
+        Args:
+            storage: Where to keep the body of a list that is not bytes.
+
+        Returns:
+            The body.
+
+        Raises:
+            Error: If the list cannot be serialized.
+        """
+        comptime if Self.T == Byte:
+            # SAFETY: the bytes belong to this value, whose origin the returned one includes.
+            return RequestData(Span(rebind[List[Byte]](self))).unsafe_origin_cast[
+                ImmOrigin(origin_of(value_origin, storage))
+            ]()
+        else:
+            storage = self.owned_body()
+            # SAFETY: the body is kept in `storage`, which the returned origin includes.
+            return storage.view().unsafe_origin_cast[ImmOrigin(origin_of(value_origin, storage))]()
+
+
 __extension String(Payload):
     def content_type(self) -> Optional[StaticString]:
         """Returns no media type: the request's headers say what the text is.

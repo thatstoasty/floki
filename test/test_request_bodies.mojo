@@ -2,7 +2,7 @@ from floki.data import Payload, RequestBody, RequestData
 from floki.forms import FormData
 from floki.http import RequestMethod, Status
 from floki.session import Session
-from std.testing import TestSuite, assert_equal, assert_false
+from std.testing import TestSuite, assert_equal, assert_false, assert_true
 from harness import TEST_ENDPOINT, run_suite
 
 import floki
@@ -42,6 +42,38 @@ def test_put_mutable_span_sends_raw_bytes() raises -> None:
     assert_equal(response.status, Status.OK)
     assert_equal(_echoed_data(response), BINARY_DATA_URL)
     assert_equal(_echoed_header(response, "Content-Type"), "application/octet-stream")
+
+
+def test_list_of_bytes_sends_raw_bytes() raises -> None:
+    # Used to be serialized to JSON, and arrive as `[0,1,255]`.
+    var headers = {"Content-Type": "application/octet-stream"}
+    var session = Session()
+    assert_equal(_echoed_data(session.post(ECHO, data=_binary_payload(), headers=headers.copy())), BINARY_DATA_URL)
+    assert_equal(_echoed_data(floki.put(ECHO, data=_binary_payload(), headers=headers.copy())), BINARY_DATA_URL)
+    var streamed = session.post[stream=True](ECHO, data=_binary_payload(), headers=headers^)
+    var received = List[Byte]()
+    while case .some(chunk) = streamed.next_chunk():
+        received.extend(chunk.copy())
+    assert_true(BINARY_DATA_URL in String(from_utf8=received))
+
+
+def test_empty_list_of_bytes_sends_nothing() raises -> None:
+    var session = Session()
+    var response = session.put(ECHO, data=List[Byte]())
+    assert_equal(response.status, Status.OK)
+    assert_equal(_echoed_header(response, "Content-Length"), "0")
+
+
+def test_other_lists_are_sent_as_json() raises -> None:
+    var numbers: List[Int] = [1, 2, 3]
+    var session = Session()
+    var response = session.post(ECHO, data=numbers)
+    assert_equal(_echoed_header(response, "Content-Type"), "application/json")
+    assert_equal(_echoed_header(response, "Content-Length"), "7")
+    var words: List[String] = ["a", "b"]
+    response = floki.put(ECHO, data=words)
+    assert_equal(_echoed_header(response, "Content-Type"), "application/json")
+    assert_equal(_echoed_header(response, "Content-Length"), "9")
 
 
 def test_post_string_bytes_sends_raw_bytes() raises -> None:
