@@ -264,14 +264,17 @@ carried a non-2xx status.)
 
 | Case | Raised when |
 | --- | --- |
-| `.timeout(code)` | The request exceeded its configured timeout. |
-| `.connection(code)` | The server couldn't be reached (DNS failure, refused/dropped connection). |
-| `.tls(code)` | A TLS/SSL handshake or certificate-verification failure. |
-| `.too_many_redirects(code)` | The request followed more redirects than allowed. |
-| `.transport(code)` | Any other transport-level failure. |
+| `.timeout(error)` | The request exceeded its configured timeout. |
+| `.connection(error)` | The server couldn't be reached (DNS failure, refused/dropped connection). |
+| `.tls(error)` | A TLS/SSL handshake or certificate-verification failure. |
+| `.too_many_redirects(error)` | The request followed more redirects than allowed. |
+| `.transport(error)` | Any other transport-level failure. |
+| `.libcurl(error)` | libcurl failed outside the transfer, e.g. it rejected an option or ran out of memory. |
 | `.other(error)` | The request could not be prepared, e.g. its body could not be serialized. |
 
-`code` is the libcurl result code behind the failure, and `error` is a plain `Error`.
+In the transport cases, `error` is the `CurlError` behind the failure: `error.code` is libcurl's
+result code, and `error.detail` its detailed message, if any. In `.libcurl`, it is a `LibcurlError`, with
+one case for each error `mojo-curl` raises, and in `.other` a plain `Error`.
 Use `match` to branch on the category:
 
 ```mojo

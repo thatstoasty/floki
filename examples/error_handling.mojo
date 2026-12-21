@@ -16,7 +16,8 @@ def main() raises -> None:
         var r = session.get("https://example.com")
         print("Got a response:", r.status.code)
     except e:
-        # `e` is a `RequestError`. The transport cases carry the libcurl result code.
+        # `e` is a `RequestError`. The transport cases carry the `CurlError` behind the failure: libcurl's result
+        # code, and its detailed message.
         match e:
             case .timeout(_):
                 print("Request timed out:", e)
@@ -26,8 +27,11 @@ def main() raises -> None:
                 print("TLS/SSL failure:", e)
             case .too_many_redirects(_):
                 print("Too many redirects:", e)
-            case .transport(code):
-                print("Transport-level failure:", e, "libcurl code:", code.value)
+            case .transport(error):
+                print("Transport-level failure:", e, "libcurl code:", error.code.value)
+            case .libcurl(error):
+                # libcurl failed outside the transfer, such as by rejecting an option or running out of memory.
+                print("libcurl failed:", error)
             case .other(error):
                 # Any other low-level error carried by the `RequestError`.
                 print("Request failed:", error)

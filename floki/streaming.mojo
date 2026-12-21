@@ -12,9 +12,10 @@ from mojo_curl.callbacks import TransferHandler, TransferProgress
 from mojo_curl.curl.functions import curl_easy_getinfo
 from mojo_curl.curl.types import CURL
 from mojo_curl.easy import Easy
+from mojo_curl.error import CurlError
 from mojo_curl.info import Info
 from mojo_curl.list import CurlList
-from mojo_curl.multi import FinishedTransfer, Multi, TransferId
+from mojo_curl.multi import FinishedTransfer, Multi, MultiError, TransferId
 from mojo_curl.result import Result
 from std.ffi import c_char
 from std.pathlib import Path
@@ -109,17 +110,32 @@ struct _Transfer:
     """The libcurl handle, which either `multi` or `finished` keeps open."""
     var finished: Optional[FinishedTransfer[_ResponseHandler]]
     """The transfer once it has ended."""
-    var failure: Optional[Result]
+    var failure: Optional[CurlError]
     """Why this side gave up on the transfer, if it did."""
 
-    def __init__(out self, var easy: Easy, var handler: _ResponseHandler) raises:
-        self.multi = Multi[_ResponseHandler]()
+    def __init__(out self, var easy: Easy, var handler: _ResponseHandler) raises RequestError:
+        """Starts a transfer.
+
+        Args:
+            easy: The configured handle.
+            handler: The handler that receives the response.
+
+        Raises:
+            RequestError: `.libcurl` if libcurl cannot create the multi handle, or add the transfer to it.
+        """
+        try:
+            self.multi = Multi[_ResponseHandler]()
+        except e:
+            raise RequestError(e^)
         self.handle = easy.inner.easy
-        self.id = self.multi.add(easy^, handler^)
+        try:
+            self.id = self.multi.add(easy^, handler^)
+        except e:
+            raise RequestError(e^)
         self.finished = None
         self.failure = None
 
-    def restart(mut self) raises:
+    def restart(mut self) raises MultiError:
         """Sends the request again, dropping what was received."""
         var easy: Easy
         var handler: _ResponseHandler
@@ -156,22 +172,23 @@ struct _Transfer:
         swap(data, self.handler().received)
         return data^
 
-    def result(self) -> Result:
-        """Returns how the transfer ended, or `OK` if it is still running."""
-        if case .some(code) = self.failure:
-            return code
+    def result(self) -> Optional[RequestError]:
+        """Returns why the transfer failed, or `None` if it succeeded or is still running."""
+        if case .some(e) = self.failure:
+            return RequestError(transfer=e.copy())
 
         if self.finished:
             if case .some(error) = self.finished.value().error:
                 match error:
                     case .curl(e):
-                        return e.code
-                    case .callback(_):
-                        return Result.WRITE_ERROR
+                        return RequestError(transfer=e.copy())
+                    case .callback(e):
+                        # One of floki's own callbacks failed, such as on a status line that is not valid.
+                        return RequestError(e.copy())
 
-        return Result.OK
+        return None
 
-    def step(mut self, idle_timeout: Optional[Float64], deadline: Optional[Int]) raises:
+    def step(mut self, idle_timeout: Optional[Float64], deadline: Optional[Int]) raises MultiError:
         """Moves the transfer forward, waiting for data if there is none yet.
 
         This returns at least once every `_MAX_POLL_MS`, with or without new data.
@@ -191,7 +208,7 @@ struct _Transfer:
             var remaining = self.handler().last_activity + Int(seconds * 1e9) - now
             if remaining <= 0:
                 if self._is_connected():
-                    self._give_up()
+                    self.time_out(String(t"No data arrived for {seconds} seconds"))
                     return
                 # The time to connect has a limit of its own.
                 self.handler().last_activity = now
@@ -204,7 +221,7 @@ struct _Transfer:
         _ = self.multi.poll(wait)
         _ = self._advance()
 
-    def _advance(mut self) raises -> Bool:
+    def _advance(mut self) raises MultiError -> Bool:
         """Does what is possible without waiting. Returns whether there is something new to look at."""
         var had_headers = self.handler().headers_complete
         _ = self.multi.perform()
@@ -215,16 +232,42 @@ struct _Transfer:
 
         return len(self.handler().received) > 0 or self.handler().headers_complete != had_headers
 
-    def time_out(mut self):
-        """Gives up on the transfer because it took too long."""
-        self._give_up()
+    def time_out(mut self, var reason: String):
+        """Gives up on the transfer because it took too long.
 
-    def _give_up(mut self):
-        self.failure = Result.OPERATION_TIMEDOUT
+        Args:
+            reason: Which limit it went over, which the `RequestError.timeout` reports.
+        """
+        self.failure = CurlError(Result.OPERATION_TIMEDOUT, reason^)
 
     def _is_connected(self) -> Bool:
         """Returns whether the request was about to be sent, or later."""
         return is_connected(self.handle)
+
+    def _await_headers(
+        mut self,
+        total_timeout: Optional[Float64],
+        idle_timeout: Optional[Float64],
+    ) raises MultiError:
+        """Runs a transfer until the final response's headers are in, it fails, or it takes too long.
+
+        Args:
+            total_timeout: The total timeout limit for the transfer.
+            idle_timeout: The idling timeout limit for the transfer.
+
+        Raises:
+            MultiError: If libcurl cannot run it.
+        """
+        var deadline: Optional[Int] = None
+        if case .some(total) = total_timeout:
+            if total > 0:  # 0 means no limit, as for other requests.
+                deadline = perf_counter_ns() + Int(total * 1e9)
+
+        while not self.handler().headers_complete and not self.ended():
+            self.step(idle_timeout, deadline)
+            if case .some(time) = deadline:
+                if perf_counter_ns() >= time and not self.handler().headers_complete and not self.ended():
+                    self.time_out(String(t"The headers did not arrive within {total_timeout.value()} seconds"))
 
 
 def _info_text(handle: CURL, info: Info) -> String:
@@ -656,9 +699,8 @@ struct StreamingResponse(Boolable):
         if not self._transfer.drained():
             return False
 
-        var result = self._transfer.result()
-        if result != Result.OK:
-            raise RequestError(result)
+        if case .some(e) = self._transfer.result():
+            raise e.copy()
 
         return True
 

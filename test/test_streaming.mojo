@@ -12,6 +12,7 @@ from floki.session import Session
 from floki.streaming import StreamingResponse
 from floki.timeout import Timeout
 from harness import TEST_ENDPOINT, run_suite
+from mojo_curl.result import Result
 from std.os import getenv, listdir, remove, setenv
 from std.pathlib import Path
 from std.subprocess import run
@@ -336,6 +337,30 @@ def test_failures_before_the_headers() raises -> None:
     assert_true(_seconds_since(start) < 2)
 
 
+def _timeout_detail(mut session: Session, path: String, *, buffered: Bool = False) raises -> String:
+    """Returns the detail of the timeout a request to `path` raises."""
+    try:
+        if buffered:
+            _ = session.get(_url(path))
+        else:
+            _ = session.stream(_url(path))
+    except e:
+        guard case .timeout(error) = e else:
+            raise Error(t"Expected a timeout, got: {e}")
+        assert_true(error.code == Result.OPERATION_TIMEDOUT)
+        return error.detail
+    raise Error("Expected the request to time out.")
+
+
+def test_timeouts_say_which_limit() raises -> None:
+    var total = Session(timeout=Timeout(total=0.3))
+    assert_equal(_timeout_detail(total, "/slow-headers"), "The headers did not arrive within 0.3 seconds")
+    var idle = Session(timeout=Timeout(idle=0.3))
+    assert_equal(_timeout_detail(idle, "/slow-headers"), "No data arrived for 0.3 seconds")
+    var buffered = Session(timeout=Timeout(idle=1.0))
+    assert_equal(_timeout_detail(buffered, "/stalled", buffered=True), "No data arrived for 1.0 seconds")
+
+
 def test_invalid_header_is_refused() raises -> None:
     var session = Session()
     var message = String("")
@@ -526,7 +551,9 @@ def test_stream_request_data() raises -> None:
     var session = Session()
     var text = String("raw")
     var response = session.stream(
-        _url("/echo"), data=RequestData(text.as_bytes()), headers={"Content-Type": "text/plain"}
+        _url("/echo"),
+        data=RequestData(text.as_bytes()),
+        headers={"Content-Type": "text/plain"},
     )
     assert_equal(_text(response), "POST text/plain raw")
     # The stream sends a duplicate of the upload, which starts from the body's beginning.
@@ -537,7 +564,9 @@ def test_stream_request_data() raises -> None:
         _ = f.seek(0)
         upload = FileUpload(f)
     response = session.stream(
-        _url("/echo"), data=RequestData(Pointer(to=upload)), headers={"Content-Type": "text/plain"}
+        _url("/echo"),
+        data=RequestData(Pointer(to=upload)),
+        headers={"Content-Type": "text/plain"},
     )
     _ = upload^
     assert_equal(_text(response), "POST text/plain " + content)
