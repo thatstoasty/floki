@@ -140,7 +140,7 @@ def post[
     """Sends a POST request with a body to the specified URL.
 
     `data` is sent as by `Session.post`: a `String`, `StringSpan`, `Span[Byte]` or `List[Byte]` as it is, a `FormData` as encoded form fields, a `FileHandle`
-    as the file's contents, any other `Payload` as what it produces, and anything else as JSON.
+    as the file's contents, `None` as an empty body, any other `Payload` as what it produces, and anything else as JSON.
 
     Parameters:
         D: The type of `data`.
@@ -262,7 +262,7 @@ def query[
     """Sends a QUERY request with a body to the specified URL.
 
     `data` is sent as by `Session.query`: a `String`, `StringSpan`, `Span[Byte]` or `List[Byte]` as it is, a `FormData` as encoded form fields, a `FileHandle`
-    as the file's contents, any other `Payload` as what it produces, and anything else as JSON.
+    as the file's contents, `None` as an empty body, any other `Payload` as what it produces, and anything else as JSON.
 
     Parameters:
         D: The type of `data`.
@@ -381,7 +381,7 @@ def put[
     """Sends a PUT request with a body to the specified URL.
 
     `data` is sent as by `Session.put`: a `String`, `StringSpan`, `Span[Byte]` or `List[Byte]` as it is, a `FormData` as encoded form fields, a `FileHandle`
-    as the file's contents, any other `Payload` as what it produces, and anything else as JSON.
+    as the file's contents, `None` as an empty body, any other `Payload` as what it produces, and anything else as JSON.
 
     Parameters:
         D: The type of `data`.
@@ -553,7 +553,7 @@ def patch[
     """Sends a PATCH request with a body to the specified URL.
 
     `data` is sent as by `Session.patch`: a `String`, `StringSpan`, `Span[Byte]` or `List[Byte]` as it is, a `FormData` as encoded form fields, a `FileHandle`
-    as the file's contents, any other `Payload` as what it produces, and anything else as JSON.
+    as the file's contents, `None` as an empty body, any other `Payload` as what it produces, and anything else as JSON.
 
     Parameters:
         D: The type of `data`.

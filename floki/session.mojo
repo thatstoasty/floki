@@ -128,7 +128,7 @@ def _owned_body[
 ](data: D, mut headers: Headers, session_headers: Headers) raises RequestError -> RequestBody:
     """Turns a request's `data` into a body of its own, and sets its `Content-Type`.
 
-    A `Payload` produces its body. Anything else is serialized to JSON by reflection. The `Content-Type` is set
+    A `Payload` produces its body, and `None` is an empty one. Anything else is serialized to JSON by reflection. The `Content-Type` is set
     unless the request or the session has one.
 
     Parameters:
@@ -149,6 +149,9 @@ def _owned_body[
         ref payload = rebind[downcast[D, Payload]](data)
         _set_content_type(headers, session_headers, payload)
         return payload.owned_body()
+    elif D == type_of(None):
+        # The literal has a type of its own, not `NoneType`, and an extension cannot make that one a `Payload`.
+        return RequestBody(List[Byte]())
     else:
         if "Content-Type" not in headers and "Content-Type" not in session_headers:
             headers["Content-Type"] = "application/json"
@@ -884,7 +887,7 @@ struct Session:
             return self.send[.get](
                 url=url^,
                 headers=headers^,
-                data=RequestData(List[Byte]()),
+                data=None,
                 query_parameters=query_parameters,
                 auth=auth,
                 allow_redirects=allow_redirects,
@@ -975,6 +978,7 @@ struct Session:
         - `FormData`: the encoded fields, as `application/x-www-form-urlencoded`.
         - `FileHandle`: the file's contents from its current position. Its position does not move, and a file that
           cannot be rewound, such as a pipe, is not sent again on a retry.
+        - `None`: an empty body.
         - Any other `Payload`: what it produces.
         - Anything else: the value serialized to JSON by reflection, as `application/json`.
 
@@ -1123,6 +1127,7 @@ struct Session:
         - `FormData`: the encoded fields, as `application/x-www-form-urlencoded`.
         - `FileHandle`: the file's contents from its current position. Its position does not move, and a file that
           cannot be rewound, such as a pipe, is not sent again on a retry.
+        - `None`: an empty body.
         - Any other `Payload`: what it produces.
         - Anything else: the value serialized to JSON by reflection, as `application/json`.
 
@@ -1268,6 +1273,7 @@ struct Session:
         - `FormData`: the encoded fields, as `application/x-www-form-urlencoded`.
         - `FileHandle`: the file's contents from its current position. Its position does not move, and a file that
           cannot be rewound, such as a pipe, is not sent again on a retry.
+        - `None`: an empty body.
         - Any other `Payload`: what it produces.
         - Anything else: the value serialized to JSON by reflection, as `application/json`.
 
@@ -1385,7 +1391,7 @@ struct Session:
             return self.send[.delete](
                 url=url^,
                 headers=headers^,
-                data=RequestData(List[Byte]()),
+                data=None,
                 query_parameters=query_parameters,
                 auth=auth,
                 allow_redirects=allow_redirects,
@@ -1472,6 +1478,7 @@ struct Session:
         - `FormData`: the encoded fields, as `application/x-www-form-urlencoded`.
         - `FileHandle`: the file's contents from its current position. Its position does not move, and a file that
           cannot be rewound, such as a pipe, is not sent again on a retry.
+        - `None`: an empty body.
         - Any other `Payload`: what it produces.
         - Anything else: the value serialized to JSON by reflection, as `application/json`.
 
@@ -1576,7 +1583,7 @@ struct Session:
         return self.send[.head](
             url=url,
             headers=headers^,
-            data=RequestData(List[Byte]()),
+            data=None,
             query_parameters=query_parameters,
             auth=auth,
             allow_redirects=allow_redirects,
@@ -1635,7 +1642,7 @@ struct Session:
             return self.send[.options](
                 url=url^,
                 headers=headers^,
-                data=RequestData(List[Byte]()),
+                data=None,
                 query_parameters=query_parameters,
                 auth=auth,
                 allow_redirects=allow_redirects,

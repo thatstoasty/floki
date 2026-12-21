@@ -314,6 +314,50 @@ __extension List(Payload):
             return storage.view().unsafe_origin_cast[ImmOrigin(origin_of(value_origin, storage))]()
 
 
+__extension NoneType(Payload):
+    def content_type(self) -> Optional[StaticString]:
+        """Returns no media type, as there is no body.
+
+        Returns:
+            `None`.
+        """
+        return None
+
+    def owned_body(self) raises -> RequestBody:
+        """Returns an empty body.
+
+        Returns:
+            The body.
+
+        Raises:
+            Error: Never.
+        """
+        return RequestBody(List[Byte]())
+
+    def borrowed_body[
+        value_origin: ImmOrigin, //
+    ](ref[value_origin] self, mut storage: RequestBody) raises -> RequestData[
+        ImmOrigin(origin_of(value_origin, storage))
+    ]:
+        """Returns an empty body, kept in `storage`.
+
+        Parameters:
+            value_origin: The origin of this value.
+
+        Args:
+            storage: Where to keep the body.
+
+        Returns:
+            The body.
+
+        Raises:
+            Error: Never.
+        """
+        storage = self.owned_body()
+        # SAFETY: the body is kept in `storage`, which the returned origin includes.
+        return storage.view().unsafe_origin_cast[ImmOrigin(origin_of(value_origin, storage))]()
+
+
 __extension String(Payload):
     def content_type(self) -> Optional[StaticString]:
         """Returns no media type: the request's headers say what the text is.

@@ -64,6 +64,26 @@ def test_empty_list_of_bytes_sends_nothing() raises -> None:
     assert_equal(_echoed_header(response, "Content-Length"), "0")
 
 
+def test_none_sends_an_empty_body() raises -> None:
+    # Used to be serialized to JSON, and arrive as `null`.
+    var session = Session()
+    var response = session.post(ECHO, data=None)
+    assert_equal(response.status, Status.OK)
+    assert_equal(_echoed_data(response), "")
+    assert_equal(_echoed_header(response, "Content-Length"), "0")
+    # Not JSON: libcurl's default for a POST, as for any other body whose type is not known.
+    assert_equal(_echoed_header(response, "Content-Type"), "application/x-www-form-urlencoded")
+    var empty = List[Byte]()
+    var from_span = session.post(ECHO, data=Span(empty))
+    assert_equal(_echoed_header(from_span, "Content-Type"), "application/x-www-form-urlencoded")
+    assert_equal(_echoed_header(floki.put(ECHO, data=None), "Content-Length"), "0")
+    assert_equal(session.send[.head](String(TEST_ENDPOINT, "/head"), {}, None).status, Status.OK)
+    # The literal's type is not `NoneType`, so both have to work.
+    assert_equal(_echoed_header(session.post(ECHO, data=NoneType()), "Content-Length"), "0")
+    var streamed = session.patch[stream=True](ECHO, data=None)
+    assert_equal(streamed.status, Status.OK)
+
+
 def test_other_lists_are_sent_as_json() raises -> None:
     var numbers: List[Int] = [1, 2, 3]
     var session = Session()
