@@ -111,14 +111,99 @@ def _handle_put[origin: ImmOrigin, //](mut easy: Easy, data: Pointer[FileUpload,
     _set_file_body(easy, data)
 
 
-def _handle_delete(mut easy: Easy) raises CurlError:
-    """Configures the libcurl easy handle for a DELETE request.
+def _handle_with_optional_body[
+    origin: ImmOrigin, //
+](mut easy: Easy, http_method: StaticString, data: Span[Byte, origin]) raises CurlError:
+    """Configures a request whose method usually has no body, sending `data` if it is not empty.
+
+    An empty body sends no `Content-Length`, as for a request without one.
+
+    Parameters:
+        origin: The origin of the data span.
 
     Args:
         easy: The libcurl easy handle to configure.
+        http_method: The method to send, such as `GET` or `DELETE`.
+        data: The request body as a span of bytes. It must outlive the transfer.
+
+    Raises:
+        CurlError: If libcurl rejects an option.
     """
-    comptime http_method = "DELETE"
+    if len(data) == 0:
+        # libcurl sends GET by default, and setting it as a custom method would also apply to redirects.
+        if http_method != "GET":
+            _ = easy.custom_request(http_method)
+        return
+
+    # Post fields make libcurl send a body, and the custom method replaces the POST they imply.
     _ = easy.custom_request(http_method)
+    _set_post_fields(easy, data)
+
+
+def _handle_with_optional_body[
+    origin: ImmOrigin, //
+](mut easy: Easy, http_method: StaticString, data: Pointer[FileUpload, origin]) raises CurlError:
+    """Configures a request whose method usually has no body, sending the file as its body.
+
+    Parameters:
+        origin: The origin of the upload.
+
+    Args:
+        easy: The libcurl easy handle to configure.
+        http_method: The method to send, such as `GET` or `DELETE`.
+        data: The file to send. It must stay in place until the transfer ends.
+
+    Raises:
+        CurlError: If libcurl rejects an option.
+    """
+    _ = easy.custom_request(http_method).post()
+    _set_file_body(easy, data)
+
+
+def _handle_get[origin: ImmOrigin, //](mut easy: Easy, data: Span[Byte, origin]) raises CurlError:
+    """Configures the libcurl easy handle for a GET request, with a body if `data` is not empty.
+
+    Parameters:
+        origin: The origin of the data span.
+
+    Args:
+        easy: The libcurl easy handle to configure.
+        data: The request body as a span of bytes.
+    """
+    _handle_with_optional_body(easy, "GET", data)
+
+
+def _handle_get[origin: ImmOrigin, //](mut easy: Easy, data: Pointer[FileUpload, origin]) raises CurlError:
+    """Configures the libcurl easy handle for a GET request with file data.
+
+    Args:
+        easy: The libcurl easy handle to configure.
+        data: The file to send. It must stay in place until the transfer ends.
+    """
+    _handle_with_optional_body(easy, "GET", data)
+
+
+def _handle_delete[origin: ImmOrigin, //](mut easy: Easy, data: Span[Byte, origin]) raises CurlError:
+    """Configures the libcurl easy handle for a DELETE request, with a body if `data` is not empty.
+
+    Parameters:
+        origin: The origin of the data span.
+
+    Args:
+        easy: The libcurl easy handle to configure.
+        data: The request body as a span of bytes.
+    """
+    _handle_with_optional_body(easy, "DELETE", data)
+
+
+def _handle_delete[origin: ImmOrigin, //](mut easy: Easy, data: Pointer[FileUpload, origin]) raises CurlError:
+    """Configures the libcurl easy handle for a DELETE request with file data.
+
+    Args:
+        easy: The libcurl easy handle to configure.
+        data: The file to send. It must stay in place until the transfer ends.
+    """
+    _handle_with_optional_body(easy, "DELETE", data)
 
 
 def _handle_patch[origin: ImmOrigin, //](mut easy: Easy, data: Span[Byte, origin]) raises CurlError:
@@ -203,11 +288,24 @@ def _handle_head(mut easy: Easy) raises CurlError:
     _ = easy.nobody()
 
 
-def _handle_options(mut easy: Easy) raises CurlError:
-    """Configures the libcurl easy handle for an OPTIONS request.
+def _handle_options[origin: ImmOrigin, //](mut easy: Easy, data: Span[Byte, origin]) raises CurlError:
+    """Configures the libcurl easy handle for an OPTIONS request, with a body if `data` is not empty.
+
+    Parameters:
+        origin: The origin of the data span.
 
     Args:
         easy: The libcurl easy handle to configure.
+        data: The request body as a span of bytes.
     """
-    comptime http_method = "OPTIONS"
-    _ = easy.custom_request(http_method)
+    _handle_with_optional_body(easy, "OPTIONS", data)
+
+
+def _handle_options[origin: ImmOrigin, //](mut easy: Easy, data: Pointer[FileUpload, origin]) raises CurlError:
+    """Configures the libcurl easy handle for an OPTIONS request with file data.
+
+    Args:
+        easy: The libcurl easy handle to configure.
+        data: The file to send. It must stay in place until the transfer ends.
+    """
+    _handle_with_optional_body(easy, "OPTIONS", data)

@@ -41,7 +41,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         global flaky_requests
         path = self.path
-        if path == "/events":
+        if path == "/echo":
+            return self.do_POST()
+        elif path == "/events":
             self.head(Content_Type="text/event-stream", Transfer_Encoding="chunked")
             for i in range(3):
                 time.sleep(0.4)
@@ -140,6 +142,8 @@ class Handler(BaseHTTPRequestHandler):
             )
 
     do_PUT = do_POST
+    do_DELETE = do_POST
+    do_OPTIONS = do_POST
 
     def do_CONNECT(self):
         """Acts as a proxy for an HTTPS request."""

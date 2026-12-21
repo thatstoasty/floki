@@ -453,6 +453,28 @@ def test_request_bodies() raises -> None:
     assert_equal(_text(bytes), "POST text/plain raw")
 
 
+def test_request_bodies_for_methods_that_usually_have_none() raises -> None:
+    var session = Session()
+    var get = session.stream[.get](_url("/echo"), data={"a": "b"})
+    assert_equal(_text(get), 'GET application/json {"a":"b"}')
+    var delete = session.stream[.delete](_url("/echo"), data="raw".as_bytes(), headers={"Content-Type": "text/plain"})
+    assert_equal(_text(delete), "DELETE text/plain raw")
+    var options = session.stream[.options](_url("/echo"), data=FormData({"a": "b"}))
+    assert_equal(_text(options), "OPTIONS application/x-www-form-urlencoded a=b")
+    # Without a body, nothing changes.
+    var empty = session.stream[.delete](_url("/echo"))
+    assert_equal(_text(empty), "DELETE - ")
+    var buffered = session.send[.delete](_url("/echo"), {"Content-Type": "text/plain"}, "raw".as_bytes())
+    assert_equal(String(buffered.as_text()), "DELETE text/plain raw")
+
+    var message = String("")
+    try:
+        _ = session.stream[.head](_url("/echo"), data="raw".as_bytes())
+    except e:
+        message = String(e)
+    assert_true("HEAD request cannot have a body" in message, message)
+
+
 def test_body_is_still_sent_after_the_response_starts() raises -> None:
     var session = Session()
     var size = 20_000_000

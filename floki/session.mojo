@@ -9,6 +9,7 @@ from floki.errors import RequestError
 from floki.handlers import (
     _follow_method_redirects,
     _handle_delete,
+    _handle_get,
     _handle_head,
     _handle_options,
     _handle_patch,
@@ -193,11 +194,15 @@ def _set_body[method: RequestMethod](mut easy: Easy, data: RequestData[_]) raise
         data: The request body. It must outlive the transfer, and stay in place until then.
 
     Raises:
-        Error: If libcurl rejects an option.
+        Error: If libcurl rejects an option, or the request is a HEAD with a body.
     """
     match method:
         case .get:
-            pass
+            match data:
+                case .bytes(bytes):
+                    _handle_get(easy, bytes)
+                case .file(upload):
+                    _handle_get(easy, upload)
         case .post:
             match data:
                 case .bytes(bytes):
@@ -211,7 +216,11 @@ def _set_body[method: RequestMethod](mut easy: Easy, data: RequestData[_]) raise
                 case .file(upload):
                     _handle_put(easy, upload)
         case .delete:
-            _handle_delete(easy)
+            match data:
+                case .bytes(bytes):
+                    _handle_delete(easy, bytes)
+                case .file(upload):
+                    _handle_delete(easy, upload)
         case .patch:
             match data:
                 case .bytes(bytes):
@@ -219,9 +228,20 @@ def _set_body[method: RequestMethod](mut easy: Easy, data: RequestData[_]) raise
                 case .file(upload):
                     _handle_patch(easy, upload)
         case .head:
+            # A HEAD response has no body, and libcurl cannot send one with the request either.
+            match data:
+                case .bytes(bytes):
+                    if len(bytes) > 0:
+                        raise Error("A HEAD request cannot have a body.")
+                case .file(_):
+                    raise Error("A HEAD request cannot have a body.")
             _handle_head(easy)
         case .options:
-            _handle_options(easy)
+            match data:
+                case .bytes(bytes):
+                    _handle_options(easy, bytes)
+                case .file(upload):
+                    _handle_options(easy, upload)
         case .query:
             match data:
                 case .bytes(bytes):
