@@ -43,6 +43,10 @@ comptime _COLON: Byte = 58
 
 # TODO: Add mention of configuring response buffer size in README
 comptime RESPONSE_BUFFER_SIZE = get_defined_int["FLOKI_RESPONSE_BUFFER_SIZE", 8192]()
+"""The initial capacity, in bytes, of the buffer a buffered response's body is read into.
+
+Set it with `-D FLOKI_RESPONSE_BUFFER_SIZE=<bytes>`. The buffer grows past it for larger bodies.
+"""
 
 
 def _rejected(step: StaticString, error: CurlError) -> RequestError:
