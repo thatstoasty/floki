@@ -69,7 +69,7 @@ def post[
 ](
     var url: String,
     var headers: Headers = Headers(),
-    var data: emberjson.Object = {},
+    data: emberjson.Object = {},
     var timeout: Timeout = Timeout(),
     var retry: Optional[Retry] = None,
     var proxy: Optional[Proxy] = None,
@@ -112,7 +112,7 @@ def post[
         url=url,
         headers=headers^,
         query_parameters=query_parameters,
-        data=data^,
+        data=data,
         auth=auth,
     )
 
@@ -182,7 +182,7 @@ def query[
 ](
     var url: String,
     var headers: Headers = Headers(),
-    var data: emberjson.Object = {},
+    data: emberjson.Object = {},
     var timeout: Timeout = Timeout(),
     var retry: Optional[Retry] = None,
     var proxy: Optional[Proxy] = None,
@@ -228,7 +228,7 @@ def query[
         url=url,
         headers=headers^,
         query_parameters=query_parameters,
-        data=data^,
+        data=data,
         auth=auth,
     )
 
@@ -298,7 +298,7 @@ def put[
 ](
     var url: String,
     var headers: Headers = Headers(),
-    var data: emberjson.Object = {},
+    data: emberjson.Object = {},
     var timeout: Timeout = Timeout(),
     var retry: Optional[Retry] = None,
     var proxy: Optional[Proxy] = None,
@@ -341,7 +341,7 @@ def put[
         url=url,
         headers=headers^,
         query_parameters=query_parameters,
-        data=data^,
+        data=data,
         auth=auth,
     )
 
@@ -461,7 +461,7 @@ def patch[
 ](
     var url: String,
     var headers: Headers = Headers(),
-    var data: emberjson.Object = {},
+    data: emberjson.Object = {},
     var timeout: Timeout = Timeout(),
     var retry: Optional[Retry] = None,
     var proxy: Optional[Proxy] = None,
@@ -504,7 +504,7 @@ def patch[
         url=url,
         headers=headers^,
         query_parameters=query_parameters,
-        data=data^,
+        data=data,
         auth=auth,
     )
 

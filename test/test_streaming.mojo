@@ -1,4 +1,5 @@
 """Streaming responses. Most tests use `streaming_server.py`, which `main` starts."""
+import emberjson
 from floki.callbacks import FileUpload
 from floki.data import RequestData
 from floki.errors import RequestError
@@ -451,6 +452,23 @@ def test_request_bodies() raises -> None:
     assert_equal(_text(form), "POST application/x-www-form-urlencoded a=b")
     var bytes = session.stream(_url("/echo"), data="raw".as_bytes(), headers={"Content-Type": "text/plain"})
     assert_equal(_text(bytes), "POST text/plain raw")
+
+
+def test_json_objects_take_every_path() raises -> None:
+    var session = Session()
+    # A literal with mixed value types needs the `emberjson.Object` overloads.
+    var mixed = session.post(_url("/echo"), data={"a": 1, "b": "c"})
+    assert_equal(String(mixed.as_text()), 'POST application/json {"a":1,"b":"c"}')
+    var streamed = session.stream[.put](_url("/echo"), data={"a": 1, "b": "c"})
+    assert_equal(_text(streamed), 'PUT application/json {"a":1,"b":"c"}')
+    # An object is a `Payload`, so `send` takes it like any other body.
+    var object: emberjson.Object = {"n": 2}
+    var sent = session.send[.patch](_url("/echo"), {}, object)
+    assert_equal(String(sent.as_text()), 'PATCH application/json {"n":2}')
+    # A session's `Content-Type` still wins.
+    var typed = Session(headers={"Content-Type": "text/x-json"})
+    var kept = typed.post(_url("/echo"), data={"a": 1, "b": "c"})
+    assert_equal(String(kept.as_text()), 'POST text/x-json {"a":1,"b":"c"}')
 
 
 def test_request_bodies_for_methods_that_usually_have_none() raises -> None:

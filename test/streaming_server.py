@@ -142,6 +142,7 @@ class Handler(BaseHTTPRequestHandler):
             )
 
     do_PUT = do_POST
+    do_PATCH = do_POST
     do_DELETE = do_POST
     do_OPTIONS = do_POST
 

@@ -1,5 +1,7 @@
 """Request bodies, as either bytes or a file: `RequestData` borrows one, `RequestBody` owns one, and `Payload` is what
 can be turned into either."""
+import emberjson
+from emberjson import Object
 from floki.callbacks import FileUpload
 from std.memory import OwnedPointer
 
@@ -376,6 +378,53 @@ __extension FileHandle(Payload):
 
         Raises:
             Error: If the body cannot be produced.
+        """
+        storage = self.owned_body()
+        # SAFETY: the body is kept in `storage`, which the returned origin includes.
+        return storage.view().unsafe_origin_cast[ImmOrigin(origin_of(value_origin, storage))]()
+
+
+__extension Object(Payload):
+    def content_type(self) -> Optional[StaticString]:
+        """Returns the media type of JSON.
+
+        Returns:
+            `application/json`.
+        """
+        return StaticString("application/json")
+
+    def owned_body(self) raises -> RequestBody:
+        """Serializes the object.
+
+        Returns:
+            The body.
+
+        Raises:
+            Error: If the object cannot be serialized.
+        """
+        try:
+            return RequestBody(List[Byte](emberjson.to_json(self).as_bytes()))
+        except e:
+            raise Error("Failed to serialize data to JSON: ", e)
+
+    def borrowed_body[
+        value_origin: ImmOrigin, //
+    ](ref[value_origin] self, mut storage: RequestBody) raises -> RequestData[
+        ImmOrigin(origin_of(value_origin, storage))
+    ]:
+        """Serializes the object and keeps the result in `storage`.
+
+        Parameters:
+            value_origin: The origin of this value.
+
+        Args:
+            storage: Where to keep the body.
+
+        Returns:
+            The body, borrowed from `storage`.
+
+        Raises:
+            Error: If the object cannot be serialized.
         """
         storage = self.owned_body()
         # SAFETY: the body is kept in `storage`, which the returned origin includes.

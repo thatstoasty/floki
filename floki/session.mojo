@@ -132,28 +132,42 @@ def _set_content_type[P: Payload](mut headers: Headers, session_headers: Headers
             headers["Content-Type"] = String(media_type)
 
 
-def _json(data: emberjson.Object, mut headers: Headers, session_headers: Headers) raises RequestError -> String:
-    """Serializes a JSON object for a request's body.
+def _owned_body[
+    D: Deinitable
+](data: D, mut headers: Headers, session_headers: Headers) raises RequestError -> RequestBody:
+    """Turns a request's `data` into a body of its own, and sets its `Content-Type`.
 
-    Sets the request's `Content-Type` to `application/json`, unless the request or the session has one.
+    A `Payload` produces its body. Anything else is serialized to JSON by reflection. The `Content-Type` is set
+    unless the request or the session has one.
+
+    Parameters:
+        D: The type of `data`.
 
     Args:
-        data: The object to send.
+        data: The data to send.
         headers: The request's headers.
         session_headers: The session's headers.
 
     Returns:
-        The serialized object.
+        The body.
 
     Raises:
-        RequestError: If the object cannot be serialized.
+        RequestError: If the body cannot be produced.
     """
-    if "Content-Type" not in headers and "Content-Type" not in session_headers:
-        headers["Content-Type"] = "application/json"
-    try:
-        return emberjson.to_json(data)
-    except e:
-        raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
+    comptime if conforms_to(D, Payload):
+        ref payload = rebind[downcast[D, Payload]](data)
+        _set_content_type(headers, session_headers, payload)
+        try:
+            return payload.owned_body()
+        except e:
+            raise RequestError(e^)
+    else:
+        if "Content-Type" not in headers and "Content-Type" not in session_headers:
+            headers["Content-Type"] = "application/json"
+        try:
+            return RequestBody(List[Byte](emberjson.to_json(data).as_bytes()))
+        except e:
+            raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
 
 
 def _borrowed_body[
@@ -607,14 +621,13 @@ struct Session:
     ) raises RequestError -> Response:
         """Sends an HTTP request and returns the corresponding response.
 
-        This is what the methods named after HTTP methods call. `data` is sent as by `post`, but must be a `Payload`,
-        such as a `Span[Byte]`, a `String`, a `FormData`, a `FileHandle` or a `RequestData`. Its bytes are borrowed
-        where they can be, so it must not change until this returns.
+        This is what the methods named after HTTP methods call. `data` is sent as by `post`. The bytes of a
+        `Span[Byte]`, `String` or `RequestData` are borrowed, so they must not change until this returns.
 
         The session's `timeout` and `retry` configuration is applied to the request.
 
         Parameters:
-            D: The type of `data`, which must conform to `Payload`.
+            D: The type of `data`.
             A: The concrete `Auth` scheme type, inferred from `auth`.
             method: The HTTP method to use for the request.
 
@@ -643,55 +656,15 @@ struct Session:
         """
         # `D` is checked here, not declared as a `Payload`: a parameter declared that way does not accept a type that
         # conforms through an extension, such as `Span`.
-        comptime assert conforms_to(D, Payload), "data must conform to Payload"
-        ref payload = rebind[downcast[D, Payload]](data)
-        _set_content_type(headers, self.headers, payload)
-        var storage = RequestBody(List[Byte]())
-        var body = _borrowed_body(payload, storage)
-        return self._send[method](url, headers^, body, query_parameters, auth, allow_redirects)
-
-    def _stream_payload[
-        D: Deinitable, A: Auth, //, method: RequestMethod
-    ](
-        mut self,
-        url: String,
-        var headers: Headers,
-        data: D,
-        query_parameters: Dict[String, String],
-        auth: Optional[A],
-        allow_redirects: Optional[Bool],
-    ) raises RequestError -> StreamingResponse:
-        """Streams a request whose body is a `Payload`, which the request owns.
-
-        Parameters:
-            D: The type of `data`, which must conform to `Payload`.
-            A: The concrete `Auth` scheme type.
-            method: The HTTP method to use for the request.
-
-        Args:
-            url: The URL to which the request is sent.
-            headers: HTTP headers to include in the request.
-            data: The body of the request.
-            query_parameters: Query parameters to include in the request.
-            auth: An optional authentication scheme to apply to the request.
-            allow_redirects: Per-request override for following redirects.
-
-        Returns:
-            The response, once its headers have arrived.
-
-        Raises:
-            RequestError: If the body cannot be produced, or the request fails before the response's headers arrive.
-        """
-        # See `send` for why `D` is checked here.
-        comptime assert conforms_to(D, Payload), "data must conform to Payload"
-        ref payload = rebind[downcast[D, Payload]](data)
-        _set_content_type(headers, self.headers, payload)
-        var body: RequestBody
-        try:
-            body = payload.owned_body()
-        except e:
-            raise RequestError(e^)
-        return self._stream[method](url, headers^, body^, query_parameters, auth, allow_redirects)
+        comptime if conforms_to(D, Payload):
+            ref payload = rebind[downcast[D, Payload]](data)
+            _set_content_type(headers, self.headers, payload)
+            var storage = RequestBody(List[Byte]())
+            var body = _borrowed_body(payload, storage)
+            return self._send[method](url, headers^, body, query_parameters, auth, allow_redirects)
+        else:
+            var storage = _owned_body(data, headers, self.headers)
+            return self._send[method](url, headers^, storage.view(), query_parameters, auth, allow_redirects)
 
     def stream[
         A: Auth = NoAuth, //, method: RequestMethod = .get
@@ -751,7 +724,7 @@ struct Session:
     ](
         mut self,
         var url: String,
-        var data: emberjson.Object,
+        data: emberjson.Object,
         var headers: Headers = Headers(),
         query_parameters: Dict[String, String] = {},
         auth: Optional[A] = None,
@@ -790,8 +763,9 @@ struct Session:
                 print(line)
         ```
         """
-        var json = _json(data, headers, self.headers)
-        return self._stream[method](url, headers^, List[Byte](json.as_bytes()), query_parameters, auth, allow_redirects)
+        # Not `stream` with `data`, which would pick this overload again.
+        var body = _owned_body(data, headers, self.headers)
+        return self._stream[method](url, headers^, body^, query_parameters, auth, allow_redirects)
 
     def stream[
         D: Deinitable, A: Auth = NoAuth, //, method: RequestMethod = .post
@@ -843,20 +817,8 @@ struct Session:
                     print(line)
         ```
         """
-        comptime if conforms_to(D, Payload):
-            return self._stream_payload[method](url, headers^, data, query_parameters, auth, allow_redirects)
-        else:
-            if "Content-Type" not in headers and "Content-Type" not in self.headers:
-                headers["Content-Type"] = "application/json"
-
-            var json: String
-            try:
-                json = emberjson.to_json(data)
-            except e:
-                raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
-            return self._stream[method](
-                url, headers^, List[Byte](json.as_bytes()), query_parameters, auth, allow_redirects
-            )
+        var body = _owned_body(data, headers, self.headers)
+        return self._stream[method](url, headers^, body^, query_parameters, auth, allow_redirects)
 
     def _stream[
         method: RequestMethod, A: Auth
@@ -1022,7 +984,7 @@ struct Session:
         mut self,
         var url: String,
         var headers: Headers = Headers(),
-        var data: emberjson.Object = {},
+        data: emberjson.Object = {},
         query_parameters: Dict[String, String] = {},
         auth: Optional[A] = None,
         allow_redirects: Optional[Bool] = None,
@@ -1055,8 +1017,7 @@ struct Session:
             var r = session.post("https://httpbin.org/post", data={"key": "value"})
         ```
         """
-        var json = _json(data, headers, self.headers)
-        return self.send[.post](url, headers^, json, query_parameters, auth, allow_redirects)
+        return self.send[.post](url, headers^, data, query_parameters, auth, allow_redirects)
 
     def post[
         D: Deinitable, A: Auth = NoAuth, //
@@ -1118,27 +1079,7 @@ struct Session:
                 r = session.post("https://httpbingo.org/anything", data=file)
         ```
         """
-        comptime if conforms_to(D, Payload):
-            return self.send[.post](url, headers^, data, query_parameters, auth, allow_redirects)
-        else:
-            if "Content-Type" not in headers and "Content-Type" not in self.headers:
-                headers["Content-Type"] = "application/json"
-
-            var json: String
-            try:
-                json = emberjson.to_json(data)
-            except e:
-                raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
-
-            var json_data = json.as_bytes()
-            return self.send[.post](
-                url=url,
-                headers=headers^,
-                data=RequestData(json_data),
-                query_parameters=query_parameters,
-                auth=auth,
-                allow_redirects=allow_redirects,
-            )
+        return self.send[.post](url, headers^, data, query_parameters, auth, allow_redirects)
 
     def query[
         A: Auth = NoAuth, //
@@ -1146,7 +1087,7 @@ struct Session:
         mut self,
         var url: String,
         var headers: Headers = Headers(),
-        var data: emberjson.Object = {},
+        data: emberjson.Object = {},
         query_parameters: Dict[String, String] = {},
         auth: Optional[A] = None,
         allow_redirects: Optional[Bool] = None,
@@ -1182,8 +1123,7 @@ struct Session:
             var r = session.query("https://httpbingo.org/anything", data={"key": "value"})
         ```
         """
-        var json = _json(data, headers, self.headers)
-        return self.send[.query](url, headers^, json, query_parameters, auth, allow_redirects)
+        return self.send[.query](url, headers^, data, query_parameters, auth, allow_redirects)
 
     def query[
         D: Deinitable, A: Auth = NoAuth, //
@@ -1245,27 +1185,7 @@ struct Session:
                 r = session.query("https://httpbingo.org/anything", data=file)
         ```
         """
-        comptime if conforms_to(D, Payload):
-            return self.send[.query](url, headers^, data, query_parameters, auth, allow_redirects)
-        else:
-            if "Content-Type" not in headers and "Content-Type" not in self.headers:
-                headers["Content-Type"] = "application/json"
-
-            var json: String
-            try:
-                json = emberjson.to_json(data)
-            except e:
-                raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
-
-            var json_data = json.as_bytes()
-            return self.send[.query](
-                url=url,
-                headers=headers^,
-                data=RequestData(json_data),
-                query_parameters=query_parameters,
-                auth=auth,
-                allow_redirects=allow_redirects,
-            )
+        return self.send[.query](url, headers^, data, query_parameters, auth, allow_redirects)
 
     def put[
         A: Auth = NoAuth, //
@@ -1273,7 +1193,7 @@ struct Session:
         mut self,
         var url: String,
         var headers: Headers = Headers(),
-        var data: emberjson.Object = {},
+        data: emberjson.Object = {},
         query_parameters: Dict[String, String] = {},
         auth: Optional[A] = None,
         allow_redirects: Optional[Bool] = None,
@@ -1306,8 +1226,7 @@ struct Session:
             var r = session.put("https://httpbin.org/put", data={"key": "value"})
         ```
         """
-        var json = _json(data, headers, self.headers)
-        return self.send[.put](url, headers^, json, query_parameters, auth, allow_redirects)
+        return self.send[.put](url, headers^, data, query_parameters, auth, allow_redirects)
 
     def put[
         D: Deinitable, A: Auth = NoAuth, //
@@ -1369,27 +1288,7 @@ struct Session:
                 r = session.put("https://httpbingo.org/anything", data=file)
         ```
         """
-        comptime if conforms_to(D, Payload):
-            return self.send[.put](url, headers^, data, query_parameters, auth, allow_redirects)
-        else:
-            if "Content-Type" not in headers and "Content-Type" not in self.headers:
-                headers["Content-Type"] = "application/json"
-
-            var json_data: String
-            try:
-                json_data = emberjson.to_json(data)
-            except e:
-                raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
-
-            var json_bytes = json_data.as_bytes()
-            return self.send[.put](
-                url=url,
-                headers=headers^,
-                data=RequestData(json_bytes),
-                query_parameters=query_parameters,
-                auth=auth,
-                allow_redirects=allow_redirects,
-            )
+        return self.send[.put](url, headers^, data, query_parameters, auth, allow_redirects)
 
     def delete[
         A: Auth = NoAuth, //
@@ -1443,7 +1342,7 @@ struct Session:
         mut self,
         var url: String,
         var headers: Headers = Headers(),
-        var data: emberjson.Object = {},
+        data: emberjson.Object = {},
         query_parameters: Dict[String, String] = {},
         auth: Optional[A] = None,
         allow_redirects: Optional[Bool] = None,
@@ -1476,8 +1375,7 @@ struct Session:
             var r = session.patch("https://httpbin.org/patch", data={"key": "value"})
         ```
         """
-        var json = _json(data, headers, self.headers)
-        return self.send[.patch](url, headers^, json, query_parameters, auth, allow_redirects)
+        return self.send[.patch](url, headers^, data, query_parameters, auth, allow_redirects)
 
     def patch[
         D: Deinitable, A: Auth = NoAuth, //
@@ -1539,27 +1437,7 @@ struct Session:
                 r = session.patch("https://httpbingo.org/anything", data=file)
         ```
         """
-        comptime if conforms_to(D, Payload):
-            return self.send[.patch](url, headers^, data, query_parameters, auth, allow_redirects)
-        else:
-            if "Content-Type" not in headers and "Content-Type" not in self.headers:
-                headers["Content-Type"] = "application/json"
-
-            var json: String
-            try:
-                json = emberjson.to_json(data)
-            except e:
-                raise RequestError(String(t"Failed to serialize data to JSON: {e}"))
-
-            var json_data = json.as_bytes()
-            return self.send[.patch](
-                url=url,
-                headers=headers^,
-                data=RequestData(json_data),
-                query_parameters=query_parameters,
-                auth=auth,
-                allow_redirects=allow_redirects,
-            )
+        return self.send[.patch](url, headers^, data, query_parameters, auth, allow_redirects)
 
     def head[
         A: Auth = NoAuth, //
