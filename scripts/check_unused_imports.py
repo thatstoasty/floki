@@ -5,13 +5,13 @@ A name counts as used if it appears anywhere in the file outside its own import
 statement, ignoring `#` comments and plain triple-quoted strings (docstrings).
 So a name that is only mentioned in documentation is reported as unused.
 
-Some imports look unused but are not, because `mojo_curl` uses `__extension` blocks
+Some imports look unused but are not, because `floki` uses `__extension` blocks
 and an import is what brings an extension's conformances and methods into scope:
-- A name that some `__extension` in `mojo_curl/` extends (`Int`, `String`, `SIMD`, ...)
-  is never reported, e.g. `from mojo_curl import SIMD, String`.
+- A name that some `__extension` in `floki/` extends (`Int`, `String`, `SIMD`, ...)
+  is never reported, e.g. `from floki import SIMD, String`.
 - If every name a file imports from a module that declares `__extension` blocks
   is unused, none of them is reported: the import may be what keeps the
-  module's extensions in scope (e.g. `from mojo_curl.bind import BindIndex` gives
+  module's extensions in scope (e.g. `from floki.bind import BindIndex` gives
   `Int` and `String` their `.bind_idx()`). Unused names next to a used one are
   still reported, since the used one keeps the module imported.
 
@@ -34,7 +34,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_PATHS = ["mojo_curl", "test", "examples"]
+DEFAULT_PATHS = ["floki", "test", "examples"]
 IDENT = r"[A-Za-z_][A-Za-z0-9_]*"
 KEEP_MARKER = "# keep-import"
 
@@ -169,7 +169,7 @@ def main() -> int:
     parser.add_argument("paths", nargs="*", default=DEFAULT_PATHS, help="Mojo files or directories to check.")
     args = parser.parse_args()
 
-    extension_modules, extended_types = extension_info(ROOT / "mojo_curl")
+    extension_modules, extended_types = extension_info(ROOT / "floki")
     found = 0
     for path in mojo_files(args.paths):
         for imp in unused_imports(path, extension_modules, extended_types):

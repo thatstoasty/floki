@@ -4,6 +4,9 @@ from floki.body import Body
 from floki.cookie.cookie_jar import CookieJar
 from floki.headers import Headers
 from floki.http import Protocol, Status
+from mojo_curl.curl.functions import curl_easy_nextheader
+from mojo_curl.curl.types import CURL, MutExternalPointer, curl_header
+from mojo_curl.header import HeaderOrigin
 
 
 comptime WHITESPACE = " "
@@ -12,8 +15,54 @@ comptime CRLF = "\r\n"
 """Carriage return and line feed characters used in HTTP formatting."""
 
 
+def _response_headers(handle: CURL) -> Headers:
+    """Reads the headers of the final response, joining repeated ones with a comma.
+
+    RFC 9110, section 5.3 makes the two forms equivalent, except for `Set-Cookie`, whose values
+    can contain commas. Only its last value is kept here; `Response.cookies` has them all.
+
+    Args:
+        handle: The handle that received the response. Its transfer may still be running.
+
+    Returns:
+        The response headers.
+    """
+    var headers = Headers()
+    var previous: Optional[MutExternalPointer[curl_header]] = None
+    while True:
+        # Request -1 is the last one, so a redirected transfer gives the final response's headers.
+        previous = curl_easy_nextheader(handle, HeaderOrigin.HEADER.value, -1, previous)
+        guard case .some(header) = previous else:
+            break
+        var name = String(unsafe_from_utf8_ptr=header[].name)
+        var value = String(unsafe_from_utf8_ptr=header[].value)
+        if name in headers and name.lower() != "set-cookie":
+            value = String(headers.get(name), ", ", value)
+        headers[name] = value^
+    return headers^
+
+
+def _error_snippet(body: Span[Byte, _]) -> String:
+    """Returns the start of a response body, short enough to keep errors readable.
+
+    Args:
+        body: The body, or the part of it that has been received.
+
+    Returns:
+        Up to 512 bytes of text, or an empty string if it is not valid UTF-8.
+    """
+    var end = min(len(body), 512)
+    # Cut before a character the limit falls in, rather than through it. They have up to four bytes.
+    for cut in range(min(end, 3) + 1):
+        try:
+            return String(StringSpan(from_utf8=body[: end - cut]))
+        except:
+            continue
+    return ""
+
+
 @fieldwise_init
-struct HTTPError(Movable, Writable):
+struct HTTPError(Writable):
     """An error that is raised when an HTTP response indicates a failure (i.e., a non-2xx status code)."""
 
     var status: Status
@@ -45,7 +94,7 @@ struct HTTPError(Movable, Writable):
 
 
 @fieldwise_init
-struct Response(Boolable, Movable, Writable):
+struct Response(Boolable, Writable):
     """Represents an HTTP response received from the server."""
 
     var headers: Headers
@@ -68,7 +117,7 @@ struct Response(Boolable, Movable, Writable):
         status: Status,
         protocol: Protocol,
         var headers: Headers = Headers(),
-        var url: String = String(""),
+        var url: String = "",
     ) raises:
         """Constructs an Response from its component parts.
 
@@ -181,20 +230,7 @@ struct Response(Boolable, Movable, Writable):
             HTTPError: If the response status code is not in the 2xx range.
         """
         if not self.is_success():
-            var snippet: String
-            try:
-                snippet = String(self.body.as_text())
-            except:
-                snippet = ""  # body not valid UTF-8; leave empty
-            # cap the snippet length to keep errors readable
-            if snippet.byte_length() > 512:
-                # Cut before the character the limit falls in, rather than through it.
-                var end = 512
-                while snippet.as_bytes()[end] & 0xC0 == 0x80:
-                    end -= 1
-                var new_snippet = String(snippet[byte=0:end])
-                snippet = new_snippet^
-            raise HTTPError(status=self.status, url=self.url, body=snippet^)
+            raise HTTPError(status=self.status, url=self.url, body=_error_snippet(self.body.as_bytes()))
 
     def content_length(self) -> Int:
         """Returns the length of the response body in bytes.

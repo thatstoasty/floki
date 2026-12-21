@@ -12,6 +12,16 @@ comptime _AMPERSAND = Byte(38)
 """The `&` byte, separating one form field from the next."""
 comptime _SPACE = Byte(32)
 """The space byte, which encodes as `+` rather than `%20`."""
+comptime _A = Byte(65)
+comptime _a = Byte(97)
+comptime _Z = Byte(90)
+comptime _z = Byte(122)
+comptime _0 = Byte(48)
+comptime _9 = Byte(57)
+comptime _HYPHEN = Byte(45)
+comptime _UNDERSCORE = Byte(95)
+comptime _PERIOD = Byte(46)
+comptime _TILDE = Byte(126)
 
 
 @always_inline
@@ -25,13 +35,13 @@ def _is_unreserved(b: Byte) -> Bool:
         True if `b` is unreserved (letters, digits, `-`, `_`, `.`, `~`), False otherwise.
     """
     return (
-        (b >= 65 and b <= 90)  # A-Z
-        or (b >= 97 and b <= 122)  # a-z
-        or (b >= 48 and b <= 57)  # 0-9
-        or b == 45  # -
-        or b == 95  # _
-        or b == 46  # .
-        or b == 126  # ~
+        (b >= _A and b <= _Z)  # A-Z
+        or (b >= _a and b <= _z)  # a-z
+        or (b >= _0 and b <= _9)  # 0-9
+        or b == _HYPHEN  # -
+        or b == _UNDERSCORE  # _
+        or b == _PERIOD  # .
+        or b == _TILDE  # ~
     )
 
 
@@ -92,7 +102,7 @@ def _percent_encode(s: StringSpan) -> String:
     return String(unsafe_from_utf8=Span(buffer))
 
 
-def urlencode(data: Dict[String, String]) -> String:
+def url_encode(data: Dict[String, String]) -> String:
     """Encodes a dictionary as `application/x-www-form-urlencoded` data.
 
     Args:

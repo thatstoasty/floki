@@ -1,7 +1,8 @@
-from floki.errors import RequestError
+from floki.errors import LibcurlError, RequestError
 from floki.session import Session
 from floki.timeout import Timeout
 from mojo_curl.easy import Result
+from mojo_curl.error import CurlError, EasyInitError
 from std.testing import TestSuite, assert_equal, assert_true
 from harness import TEST_ENDPOINT, run_suite
 
@@ -18,6 +19,8 @@ def _kind(e: RequestError) -> String:
             return "too_many_redirects"
         case .transport(_):
             return "transport"
+        case .libcurl(_):
+            return "libcurl"
         case .other(_):
             return "other"
 
@@ -44,11 +47,23 @@ def test_request_error_classifies_result_codes() raises -> None:
     assert_equal(_kind(RequestError(Result.WRITE_ERROR)), "transport")
 
 
-def test_request_error_carries_result_code() raises -> None:
-    var e = RequestError(Result.COULDNT_RESOLVE_HOST)
-    guard case .connection(code) = e else:
+def test_request_error_carries_curl_error() raises -> None:
+    var e = RequestError(transfer=CurlError(Result.COULDNT_RESOLVE_HOST, "Could not resolve host: nowhere"))
+    guard case .connection(error) = e else:
         raise Error("Expected a connection error.")
-    assert_true(code == Result.COULDNT_RESOLVE_HOST)
+    assert_true(error.code == Result.COULDNT_RESOLVE_HOST)
+    assert_equal(error.detail, "Could not resolve host: nowhere")
+    assert_true("Could not resolve host: nowhere" in String(e))
+
+
+def test_libcurl_errors_keep_their_type() raises -> None:
+    var e = RequestError(EasyInitError())
+    assert_equal(_kind(e), "libcurl")
+    guard case .libcurl(error) = e else:
+        raise Error("Expected a libcurl error.")
+    guard case .easy_init(_) = error else:
+        raise Error("Expected an easy handle error.")
+    assert_equal(String(e), "LibcurlError: EasyInitError: libcurl could not create an easy handle")
 
 
 def test_request_error_from_string_wraps_error() raises -> None:
@@ -60,8 +75,24 @@ def test_request_error_from_string_wraps_error() raises -> None:
 
 def test_request_error_writes_message() raises -> None:
     var e = RequestError(Result.OPERATION_TIMEDOUT)
-    assert_equal(String(e), "TimeoutError: The request exceeded its configured timeout.")
+    assert_true(String(e).startswith("TimeoutError: The request exceeded its configured timeout: CurlError(28)"))
     assert_equal(String(e.to_error()), String(e))
+
+
+def test_rejected_option_says_which_step() raises -> None:
+    # libcurl refuses strings longer than 8,000,000 bytes.
+    var session = Session()
+    try:
+        _ = session.get(String("http://localhost/", "a" * 8_100_000))
+    except e:
+        guard case .libcurl(libcurl) = e else:
+            raise Error(t"Expected a libcurl error, got: {e}")
+        guard case .option(error) = libcurl else:
+            raise Error(t"Expected a rejected option, got: {e}")
+        assert_true(error.code == Result.BAD_FUNCTION_ARGUMENT)
+        assert_true(error.detail.startswith("Failed to set URL"), error.detail)
+        return
+    raise Error("Expected the request to fail.")
 
 
 def test_too_many_redirects_is_reported() raises -> None:

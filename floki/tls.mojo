@@ -35,5 +35,5 @@ struct TLS(Copyable, Equatable, Writable):
             ca_path: Path to a directory of CA certificates, or `None`.
         """
         self.verify = verify
-        self.ca_bundle = ca_bundle.value() if ca_bundle else None
-        self.ca_path = ca_path.value() if ca_path else None
+        self.ca_bundle = ca_bundle
+        self.ca_path = ca_path

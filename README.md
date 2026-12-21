@@ -36,7 +36,7 @@ There's two ways to build `floki` from source: directly from the Git repository 
 Run the following commands in your terminal:
 
 ```bash
-pixi add floki --git "https://github.com/thatstoasty/floki.git" --tag "v0.5.0" && pixi install
+pixi add floki --git "https://github.com/thatstoasty/floki.git" --tag "v0.6.0" && pixi install
 ```
 
 #### Building from source: Local
@@ -51,44 +51,42 @@ pixi add -s ./path/to/floki && pixi install
 
 ## Configuring library paths
 
-> Note: Mojo cannot currently support calling C functions with variadic arguments, and the libcurl client interface makes heavy use of them. Floki uses my small shim C library `curl_wrapper`, which provides a thin wrapper around libcurl to avoid this issue.
+Floki leverages `mojo-curl` as an FFI interface to `libcurl`, which it loads as a dynamic library at runtime. `mojo-curl` looks for `libcurl` in this order:
 
-Floki leverages `mojo-curl` as an FFI interface to `libcurl`, and it needs to locate two dynamic libraries at runtime: `libcurl` and `libcurl_wrapper` (the thin C shim that wraps libcurl's variadic functions).
+1. The `LIBCURL_LIB_PATH` compile-time define (`-D LIBCURL_LIB_PATH=...`).
+2. The `LIBCURL_LIB_PATH` environment variable.
+3. The active Pixi environment, via `$CONDA_PREFIX`:
 
-### Default behavior
+| macOS | Linux |
+| --- | --- |
+| `$CONDA_PREFIX/lib/libcurl.dylib` | `$CONDA_PREFIX/lib/libcurl.so` |
 
-By default, the library looks for both in your project's Pixi environment:
-
-| Library | macOS | Linux |
-| --- | --- | --- |
-| libcurl | `.pixi/envs/default/lib/libcurl.dylib` | `.pixi/envs/default/lib/libcurl.so` |
-| curl_wrapper | `.pixi/envs/default/lib/libcurl_wrapper.dylib` | `.pixi/envs/default/lib/libcurl_wrapper.so` |
-
-If you're working in a Pixi environment, the libraries will already be in the expected location and no additional configuration is needed.
+If you run your program through `pixi run` (or inside `pixi shell`), `CONDA_PREFIX` is set and `libcurl` is already in the expected location, so no additional configuration is needed.
 
 ### Custom library paths
 
-If your libraries are in a different location, you can override the paths using either **environment variables** or **compile-time defines**.
+If you run outside of the Pixi environment, such as a binary compiled with `mojo build`, or want to load a different `libcurl`, point Floki at it with either an **environment variable** or a **compile-time define**.
 
-#### Environment variables
+#### Environment variable
 
-Set `LIBCURL_LIB_PATH` and `CURL_WRAPPER_LIB_PATH` before running your program:
-
-```bash
-export LIBCURL_LIB_PATH="/usr/lib/libcurl.so"
-export CURL_WRAPPER_LIB_PATH="/opt/mylibs/libcurl_wrapper.so"
-mojo run my_program.mojo
-```
-
-#### Compile-time defines
-
-Pass the paths as `-D` flags when compiling or running:
+Set `LIBCURL_LIB_PATH` before running your program:
 
 ```bash
-mojo run -D LIBCURL_LIB_PATH="/usr/lib/libcurl.so" -D CURL_WRAPPER_LIB_PATH="/opt/mylibs/libcurl_wrapper.so" my_program.mojo
+mojo build my_program.mojo -o my_program
+LIBCURL_LIB_PATH="/usr/lib/libcurl.so" ./my_program
 ```
 
-Compile-time defines take priority over environment variables. If neither is set, the default Pixi environment paths are used.
+See [`examples/env_var_loading`](examples/env_var_loading) for a runnable version of this, which builds a binary and runs it with only `LIBCURL_LIB_PATH` to find `libcurl`.
+
+#### Compile-time define
+
+Pass the path as a `-D` flag when compiling or running:
+
+```bash
+mojo build -D LIBCURL_LIB_PATH="/usr/lib/libcurl.so" my_program.mojo -o my_program
+```
+
+The compile-time define takes priority over the environment variable, which takes priority over the Pixi environment.
 
 ## Features
 
@@ -102,6 +100,7 @@ Floki aims to provide a `requests`-like experience on top of `libcurl`.
 - Query parameters, custom headers, and automatic redirect handling.
 - Cookie parsing and a cookie jar.
 - Ergonomic responses: status-class checks, body as text/bytes/typed or dynamic JSON, and case-insensitive headers.
+- Streaming responses: read large downloads, NDJSON and server-sent events while they arrive.
 - Session-level timeout, retry-with-backoff, proxy, and TLS verification controls.
 
 ### Methods
@@ -188,6 +187,74 @@ def main() raises -> None:
 `raise_for_status()` treats any 2xx as success, so `201 Created` and `204 No Content`
 do not raise.
 
+### Streaming responses
+
+Pass `stream=True` as a parameter to the Session HTTP methods or free functions to return as soon as the status and headers arrive. The
+response is then a `StreamingResponse`, whose body is read while it arrives instead of being held
+in memory as a whole:
+
+```mojo
+from floki.session import Session
+
+def main() raises -> None:
+    var session = Session()
+    var response = session.get[stream=True]("https://httpbingo.org/drip")
+    response.raise_for_status()
+    while case .some(chunk) = response.next_chunk():
+        print(len(chunk), "bytes")
+```
+
+| Method | Returns |
+| --- | --- |
+| `next_chunk()` | The bytes that have arrived, or `None` at the end of the body. |
+| `next_line()` | The next line, such as one document of an NDJSON response, or `None`. |
+| `next_event()` | The next server-sent event, or `None`. |
+| `read()` | The rest of the body, e.g. `response.read().as_json()`. |
+| `write_to(path)` | Writes the rest of the body to a file, and returns its size. |
+
+Every request method but `head`, on a `Session` or as a free function such as `floki.get`, takes
+`stream=True`, and with it the same arguments as without, such as
+`data` for `post`, including an open file. For example, to read server-sent events
+from an API that takes JSON:
+
+```mojo
+from floki.session import Session
+from floki.timeout import Timeout
+
+def main() raises -> None:
+    var session = Session(timeout=Timeout(connect=5.0, total=30.0, idle=60.0))
+    var response = session.post[stream=True]("https://api.example.com/chat", data={"prompt": "Hello"})
+    response.raise_for_status()
+    while case .some(event) = response.next_event():
+        print(event.event, event.data)
+
+    var updated = session.put[stream=True]("https://api.example.com/chat", data={"prompt": "Hi"})
+```
+
+- These methods raise a `RequestError` if the connection fails, so a body that was cut off
+  does not look complete.
+- `Timeout.total` ends when the headers arrive. Use `Timeout.idle` to limit each wait for more data.
+- Retries stop once the streaming request returns, since part of the body may have been used by then.
+- The session stays usable during a stream, also for other streams, which share its cookies and
+  connections. Use a session and its streams from one thread at a time.
+- The connection is closed when the response is no longer used, or with `close()`.
+
+`chunks()`, `lines()` and `events()` do the same in a `for` loop. Mojo's `for` loops cannot raise,
+so a failed connection just ends the loop. Always call `raise_if_error()` after it, or a body that
+was cut off looks complete:
+
+```mojo
+from floki.session import Session
+
+def main() raises -> None:
+    var session = Session()
+    var response = session.get[stream=True]("https://httpbingo.org/stream/3")
+    response.raise_for_status()
+    for line in response.lines():
+        print(line)
+    response.raise_if_error()
+```
+
 ### Handling request errors
 
 When a request fails *before* a usable response comes back — a DNS failure, a refused
@@ -199,14 +266,17 @@ carried a non-2xx status.)
 
 | Case | Raised when |
 | --- | --- |
-| `.timeout(code)` | The request exceeded its configured timeout. |
-| `.connection(code)` | The server couldn't be reached (DNS failure, refused/dropped connection). |
-| `.tls(code)` | A TLS/SSL handshake or certificate-verification failure. |
-| `.too_many_redirects(code)` | The request followed more redirects than allowed. |
-| `.transport(code)` | Any other transport-level failure. |
+| `.timeout(error)` | The request exceeded its configured timeout. |
+| `.connection(error)` | The server couldn't be reached (DNS failure, refused/dropped connection). |
+| `.tls(error)` | A TLS/SSL handshake or certificate-verification failure. |
+| `.too_many_redirects(error)` | The request followed more redirects than allowed. |
+| `.transport(error)` | Any other transport-level failure. |
+| `.libcurl(error)` | libcurl failed outside the transfer, e.g. it rejected an option or ran out of memory. |
 | `.other(error)` | The request could not be prepared, e.g. its body could not be serialized. |
 
-`code` is the libcurl result code behind the failure, and `error` is a plain `Error`.
+In the transport cases, `error` is the `CurlError` behind the failure: `error.code` is libcurl's
+result code, and `error.detail` its detailed message, if any. In `.libcurl`, it is a `LibcurlError`, with
+one case for each error `mojo-curl` raises, and in `.other` a plain `Error`.
 Use `match` to branch on the category:
 
 ```mojo
@@ -267,15 +337,15 @@ def main() raises -> None:
 
 ### Timeouts
 
-Configure granular connect/total timeouts (in seconds) on a `Session`. A bare number
-is treated as the total timeout:
+Configure granular connect/total/idle timeouts (in seconds) on a `Session`. `idle` limits how
+long a request may go without any data moving. A bare number is treated as the total timeout:
 
 ```mojo
 from floki.session import Session
 from floki.timeout import Timeout
 
 def main() raises -> None:
-    var session = Session(timeout=Timeout(connect=5.0, total=30.0))
+    var session = Session(timeout=Timeout(connect=5.0, total=30.0, idle=10.0))
     var quick = Session(timeout=10)  # 10 second total timeout
     var r = session.get("https://example.com")
 ```
@@ -345,7 +415,7 @@ def main() raises -> None:
 
 ### TODO: Features
 
-- Streaming responses — the whole body is buffered into a `List[Byte]`; large downloads and SSE need incremental access.
+- Free functions for streaming.
 - `multipart/form-data` file uploads (files=): today only `x-www-form-urlencoded` is supported, so real file uploads aren't possible.
 - Response encoding awareness: `as_text()` assumes UTF-8 and raises otherwise; it ignores the charset in `Content-Type`. At minimum, expose a lossy decode fallback.
 - `Accept-Encoding` / transparent decompression: ability to set it so gzip/deflate responses come back decoded (libcurl does this if you enable it).
