@@ -473,7 +473,7 @@ struct Session:
         self.easy^.close()
 
     def _send[
-        method: RequestMethod, A: Auth
+        A: Auth, //, method: RequestMethod
     ](
         mut self,
         url: String,
@@ -488,8 +488,8 @@ struct Session:
         The session's `timeout` and `retry` configuration is applied to the request.
 
         Parameters:
-            method: The HTTP method to use for the request.
             A: The concrete `Auth` scheme type, inferred from `auth`.
+            method: The HTTP method to use for the request.
 
         Args:
             url: The URL to which the request is sent.
