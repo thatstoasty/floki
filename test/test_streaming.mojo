@@ -406,6 +406,21 @@ def test_raise_for_status_does_not_wait_for_an_endless_body() raises -> None:
     assert_equal(String(from_utf8_lossy=response.next_chunk().value()), "what went wrong")
 
 
+def test_raise_for_status_after_the_caller_took_its_time() raises -> None:
+    # Waiting longer than `idle` between `stream` and `raise_for_status` must not count as idle time.
+    var session = Session(timeout=Timeout(idle=1.0))
+    var response = session.stream(_url("/late-error"))
+    sleep(1.2)
+    var snippet = String("")
+    try:
+        response.raise_for_status()
+    except e:
+        assert_equal(e.status.code, 500)
+        snippet = e.body
+    assert_equal(snippet, "late")
+    assert_equal(_text(response), "late")
+
+
 def test_retry_until_the_headers_are_good() raises -> None:
     var session = Session(retry=Retry(max_retries=2, status_forcelist=[503]))
     var response = session.stream(_url("/flaky"))

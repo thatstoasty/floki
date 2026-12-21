@@ -74,6 +74,11 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/slow-headers":
             time.sleep(3)
             self.body(b"late")
+        elif path == "/late-error":
+            self.head(500, Transfer_Encoding="chunked")
+            time.sleep(1.5)
+            self.chunk(b"late")
+            self.chunk(b"")
         elif path == "/endless-error":
             self.head(500, Transfer_Encoding="chunked")
             self.chunk(b"what went wrong")

@@ -384,6 +384,7 @@ struct StreamingResponse(Boolable):
         if self.is_success():
             return
 
+        self._start_waiting()
         var deadline = Int(perf_counter_ns()) + _SNIPPET_NANOSECONDS
         try:
             while (
