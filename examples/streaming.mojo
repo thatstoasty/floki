@@ -1,3 +1,4 @@
+import floki
 from floki.session import Session
 from floki.timeout import Timeout
 
@@ -24,3 +25,9 @@ def main() raises -> None:
     while case .some(chunk) = download.next_chunk():
         total += len(chunk)
     print("Received", total, "bytes")
+
+    # A one-off stream, without a session of your own. It takes the session's settings, such as `timeout`, itself.
+    var drip = floki.get[stream=True]("https://httpbingo.org/drip?numbytes=5&duration=2", timeout=Timeout(idle=10.0))
+    drip.raise_for_status()
+    while case .some(chunk) = drip.next_chunk():
+        print("Dripped", len(chunk), "bytes")

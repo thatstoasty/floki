@@ -151,3 +151,32 @@ struct Headers(Boolable, Copyable, Defaultable, Sized, Writable):
         """
         for entry in self._inner.items():
             writer.write(entry.key, ": ", entry.value, "\r\n")
+
+
+comptime _NUL: Byte = 0
+comptime _LF: Byte = 10
+comptime _CR: Byte = 13
+comptime _COLON: Byte = 58
+
+
+def _check_header(name: String, value: String) raises:
+    """Rejects a header that would not be sent as the single header it is meant to be.
+
+    libcurl sends headers as given, so a line break in one would let its value add headers
+    of its own, or even a second request.
+
+    Args:
+        name: The header name.
+        value: The header value.
+
+    Raises:
+        Error: If the name or value contains a line break or NUL byte, or the name a colon.
+    """
+    for b in name.as_bytes():
+        if b == _NUL or b == _LF or b == _CR or b == _COLON:  # NUL, LF, CR, `:`
+            raise Error("Header names cannot contain a line break, NUL byte or colon.")
+
+    for b in value.as_bytes():
+        if b == _NUL or b == _LF or b == _CR:
+            # The value may be a credential, so it is left out of the message.
+            raise Error(t"The value of header '{name}' contains a line break or NUL byte.")

@@ -17,7 +17,7 @@ from floki.handlers import (
     _handle_put,
     _handle_query,
 )
-from floki.headers import Headers
+from floki.headers import Headers, _check_header
 from floki.http import Protocol, RequestMethod, Status
 from floki.proxy import Proxy
 from floki.response import Response, _response_headers
@@ -35,11 +35,6 @@ from std.builtin.rebind import downcast
 from std.time import perf_counter_ns, sleep
 from std.sys.defines import get_defined_int
 
-
-comptime _NUL: Byte = 0
-comptime _LF: Byte = 10
-comptime _CR: Byte = 13
-comptime _COLON: Byte = 58
 
 # TODO: Add mention of configuring response buffer size in README
 comptime RESPONSE_BUFFER_SIZE = get_defined_int["FLOKI_RESPONSE_BUFFER_SIZE", 8192]()
@@ -99,29 +94,6 @@ def _build_url_with_query(
 
     full_url.write(url[byte=end:])
     return full_url^
-
-
-def _check_header(name: String, value: String) raises:
-    """Rejects a header that would not be sent as the single header it is meant to be.
-
-    libcurl sends headers as given, so a line break in one would let its value add headers
-    of its own, or even a second request.
-
-    Args:
-        name: The header name.
-        value: The header value.
-
-    Raises:
-        Error: If the name or value contains a line break or NUL byte, or the name a colon.
-    """
-    for b in name.as_bytes():
-        if b == _NUL or b == _LF or b == _CR or b == _COLON:  # NUL, LF, CR, `:`
-            raise Error("Header names cannot contain a line break, NUL byte or colon.")
-
-    for b in value.as_bytes():
-        if b == _NUL or b == _LF or b == _CR:
-            # The value may be a credential, so it is left out of the message.
-            raise Error(t"The value of header '{name}' contains a line break or NUL byte.")
 
 
 def _milliseconds(seconds: Float64) -> Int:
@@ -287,7 +259,7 @@ def _set_method_and_body[method: RequestMethod](mut easy: Easy, data: RequestDat
 
 
 def _configure[
-    method: RequestMethod, A: Auth
+    A: Auth, //, method: RequestMethod
 ](
     mut easy: Easy,
     var url: String,
@@ -305,8 +277,8 @@ def _configure[
     """Sets everything about a request that does not depend on how its response is read.
 
     Parameters:
-        method: The HTTP method to use for the request.
         A: The concrete `Auth` scheme type.
+        method: The HTTP method to use for the request.
 
     Args:
         easy: The libcurl easy handle to configure.
@@ -339,18 +311,16 @@ def _configure[
 
     # Apply the authentication scheme, which is `NoAuth` unless the request names one.
     # Headers already present on the request take precedence over auth-supplied headers.
-    auth.apply(headers)
+    comptime if A != NoAuth:
+        auth.apply(headers)
 
     # Add the session's headers, except those set on the request, which take precedence.
     for header in session_headers.items():
         if header.key not in headers:
             headers[header.key] = header.value
 
-    try:
-        for header in headers.items():
-            _check_header(header.key, header.value)
-    except e:
-        raise RequestError(e^)
+    for header in headers.items():
+        _check_header(header.key, header.value)
 
     # What is being attempted, so a rejected option says which step it was.
     var stage: StaticString = "Failed to set URL"
@@ -368,7 +338,7 @@ def _configure[
                 # 301 or 302, and keep the method of after a 303. Without one, they are followed as they are.
                 if follow_redirects and _has_body(data):
                     _follow_method_redirects(easy)
-            case _:
+            case .post | .head:
                 pass
 
         if path_as_is:
@@ -415,11 +385,7 @@ def _configure[
         raise _rejected(stage, e)
 
     # The list is made last, as it must be freed: nothing else may fail while it is held.
-    var header_list: CurlList
-    try:
-        header_list = CurlList(headers._inner)
-    except e:
-        raise RequestError(e^)
+    var header_list = CurlList(headers._inner)
 
     try:
         # The easy handle takes ownership of the list, and frees it when it is reset.
@@ -759,7 +725,14 @@ struct Session:
             _set_content_type(headers, self.headers, payload)
             var storage = RequestBody(List[Byte]())
             var body = payload.borrowed_body(storage)
-            return self._send[method](url^, headers^, body, query_parameters, auth, allow_redirects)
+            return self._send[method](
+                url^,
+                headers^,
+                body,
+                query_parameters,
+                auth,
+                allow_redirects
+            )
         else:
             var storage = _owned_body(data, headers, self.headers)
             return self._send[method](
@@ -804,12 +777,7 @@ struct Session:
         var follow_redirects = allow_redirects.or_else(self.allow_redirects)
 
         # A handle of its own lets the session go on, and the share gives it the session's cookies and connections.
-        var easy: Easy
-        try:
-            easy = Easy()
-        except e:
-            raise RequestError(e^)
-
+        var easy = Easy()
         try:
             _ = easy.share(self._share)
             if self.verbose:
@@ -838,10 +806,8 @@ struct Session:
         var attempt = 0
         while True:
             var failure: Optional[RequestError] = None
-            try:
-                transfer._await_headers(self.timeout.total, self.timeout.idle)
-            except e:
-                raise RequestError(e^)
+            transfer._await_headers(self.timeout.total, self.timeout.idle)
+
             # If the transfer fails after the headers, reading the body raises the error.
             if not transfer.handler().headers_complete:
                 failure = transfer.result()
@@ -852,20 +818,14 @@ struct Session:
                 if should_retry and attempt < retry.max_retries and transfer.handler().request_body.view().rewind():
                     attempt += 1
                     sleep(retry.backoff_time(attempt))
-                    try:
-                        transfer.restart()
-                    except e:
-                        raise RequestError(e^)
+                    transfer.restart()
                     continue
 
             if failure:
                 raise failure.take()
             break
 
-        try:
-            return StreamingResponse(_transfer=transfer^, idle_timeout=self.timeout.idle)
-        except e:
-            raise RequestError(Error("Failed to read response: ", e))
+        return StreamingResponse(_transfer=transfer^, idle_timeout=self.timeout.idle)
 
     def get[
         A: Auth, //, stream: Bool = False
@@ -926,7 +886,7 @@ struct Session:
             return self.send[.get](
                 url=url^,
                 headers=headers^,
-                data=RequestData(List[Byte]()),
+                data=List[Byte](),
                 query_parameters=query_parameters,
                 auth=auth,
                 allow_redirects=allow_redirects,
@@ -1427,7 +1387,7 @@ struct Session:
             return self.send[.delete](
                 url=url^,
                 headers=headers^,
-                data=RequestData(List[Byte]()),
+                data=List[Byte](),
                 query_parameters=query_parameters,
                 auth=auth,
                 allow_redirects=allow_redirects,
@@ -1618,7 +1578,7 @@ struct Session:
         return self.send[.head](
             url=url,
             headers=headers^,
-            data=RequestData(List[Byte]()),
+            data=List[Byte](),
             query_parameters=query_parameters,
             auth=auth,
             allow_redirects=allow_redirects,
@@ -1677,7 +1637,7 @@ struct Session:
             return self.send[.options](
                 url=url^,
                 headers=headers^,
-                data=RequestData(List[Byte]()),
+                data=List[Byte](),
                 query_parameters=query_parameters,
                 auth=auth,
                 allow_redirects=allow_redirects,

@@ -19,7 +19,7 @@ def get[
 ](
     var url: String,
     var headers: Headers = Headers(),
-    query_parameters: Dict[String, String] = {},
+    query_parameters: Dict[String, String] = Dict[String, String](),
     var timeout: Timeout = Timeout(),
     var retry: Optional[Retry] = None,
     var proxy: Optional[Proxy] = None,
@@ -78,7 +78,7 @@ def post[
     var retry: Optional[Retry] = None,
     var proxy: Optional[Proxy] = None,
     var tls: Optional[TLS] = None,
-    query_parameters: Dict[String, String] = {},
+    query_parameters: Dict[String, String] = Dict[String, String](),
     auth: A = NoAuth(),
 ) raises RequestError -> StreamingResponse if stream else Response:
     """Sends a POST request to the specified URL.
@@ -134,7 +134,7 @@ def post[
     var retry: Optional[Retry] = None,
     var proxy: Optional[Proxy] = None,
     var tls: Optional[TLS] = None,
-    query_parameters: Dict[String, String] = {},
+    query_parameters: Dict[String, String] = Dict[String, String](),
     auth: A = NoAuth(),
 ) raises RequestError -> StreamingResponse if stream else Response:
     """Sends a POST request with a body to the specified URL.
@@ -197,7 +197,7 @@ def query[
     var retry: Optional[Retry] = None,
     var proxy: Optional[Proxy] = None,
     var tls: Optional[TLS] = None,
-    query_parameters: Dict[String, String] = {},
+    query_parameters: Dict[String, String] = Dict[String, String](),
     auth: A = NoAuth(),
 ) raises RequestError -> StreamingResponse if stream else Response:
     """Sends a QUERY request to the specified URL.
@@ -256,7 +256,7 @@ def query[
     var retry: Optional[Retry] = None,
     var proxy: Optional[Proxy] = None,
     var tls: Optional[TLS] = None,
-    query_parameters: Dict[String, String] = {},
+    query_parameters: Dict[String, String] = Dict[String, String](),
     auth: A = NoAuth(),
 ) raises RequestError -> StreamingResponse if stream else Response:
     """Sends a QUERY request with a body to the specified URL.
@@ -319,7 +319,7 @@ def put[
     var retry: Optional[Retry] = None,
     var proxy: Optional[Proxy] = None,
     var tls: Optional[TLS] = None,
-    query_parameters: Dict[String, String] = {},
+    query_parameters: Dict[String, String] = Dict[String, String](),
     auth: A = NoAuth(),
 ) raises RequestError -> StreamingResponse if stream else Response:
     """Sends a PUT request to the specified URL.
@@ -375,7 +375,7 @@ def put[
     var retry: Optional[Retry] = None,
     var proxy: Optional[Proxy] = None,
     var tls: Optional[TLS] = None,
-    query_parameters: Dict[String, String] = {},
+    query_parameters: Dict[String, String] = Dict[String, String](),
     auth: A = NoAuth(),
 ) raises RequestError -> StreamingResponse if stream else Response:
     """Sends a PUT request with a body to the specified URL.
@@ -437,7 +437,7 @@ def delete[
     var retry: Optional[Retry] = None,
     var proxy: Optional[Proxy] = None,
     var tls: Optional[TLS] = None,
-    query_parameters: Dict[String, String] = {},
+    query_parameters: Dict[String, String] = Dict[String, String](),
     auth: A = NoAuth(),
 ) raises RequestError -> StreamingResponse if stream else Response:
     """Sends a DELETE request to the specified URL.
@@ -491,7 +491,7 @@ def patch[
     var retry: Optional[Retry] = None,
     var proxy: Optional[Proxy] = None,
     var tls: Optional[TLS] = None,
-    query_parameters: Dict[String, String] = {},
+    query_parameters: Dict[String, String] = Dict[String, String](),
     auth: A = NoAuth(),
 ) raises RequestError -> StreamingResponse if stream else Response:
     """Sends a PATCH request to the specified URL.
@@ -547,7 +547,7 @@ def patch[
     var retry: Optional[Retry] = None,
     var proxy: Optional[Proxy] = None,
     var tls: Optional[TLS] = None,
-    query_parameters: Dict[String, String] = {},
+    query_parameters: Dict[String, String] = Dict[String, String](),
     auth: A = NoAuth(),
 ) raises RequestError -> StreamingResponse if stream else Response:
     """Sends a PATCH request with a body to the specified URL.
@@ -609,7 +609,7 @@ def head[
     var retry: Optional[Retry] = None,
     var proxy: Optional[Proxy] = None,
     var tls: Optional[TLS] = None,
-    query_parameters: Dict[String, String] = {},
+    query_parameters: Dict[String, String] = Dict[String, String](),
     auth: A = NoAuth(),
 ) raises RequestError -> Response:
     """Sends a HEAD request to the specified URL.
@@ -659,7 +659,7 @@ def options[
     var retry: Optional[Retry] = None,
     var proxy: Optional[Proxy] = None,
     var tls: Optional[TLS] = None,
-    query_parameters: Dict[String, String] = {},
+    query_parameters: Dict[String, String] = Dict[String, String](),
     auth: A = NoAuth(),
 ) raises RequestError -> StreamingResponse if stream else Response:
     """Sends an OPTIONS request to the specified URL.
