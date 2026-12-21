@@ -23,6 +23,7 @@ comptime _UNDERSCORE = Byte(95)
 comptime _PERIOD = Byte(46)
 comptime _TILDE = Byte(126)
 
+
 @always_inline
 def _is_unreserved(b: Byte) -> Bool:
     """Reports whether a byte may appear literally in encoded form data.

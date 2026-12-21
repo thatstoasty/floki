@@ -171,10 +171,7 @@ struct _EventParser(Defaultable):
         var event: Optional[ServerSentEvent] = None
         if self._has_data:
             event = ServerSentEvent(
-                event=self._event if self._event else "message",
-                data=self._data,
-                id=self._id,
-                retry=self._retry
+                event=self._event if self._event else "message", data=self._data, id=self._id, retry=self._retry
             )
             self._retry = None
 
@@ -183,6 +180,7 @@ struct _EventParser(Defaultable):
         self._data = ""
         self._has_data = False
         return event^
+
 
 comptime _0 = Byte(48)
 comptime _9 = Byte(57)
