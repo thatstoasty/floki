@@ -752,172 +752,6 @@ struct Session:
                 allow_redirects,
             )
 
-    def stream[
-        A: Auth, //, method: RequestMethod = .get
-    ](
-        mut self,
-        var url: String,
-        var headers: Headers = Headers(),
-        query_parameters: Dict[String, String] = Dict[String, String](),
-        auth: A = NoAuth(),
-        allow_redirects: Optional[Bool] = None,
-    ) raises RequestError -> StreamingResponse:
-        """Sends a request, and returns as soon as the response's headers arrive.
-
-        The body is then read from the returned `StreamingResponse` while it arrives. Use this for server-sent
-        events and other responses that go on for long, and for bodies too large to hold in memory.
-
-        Every request method but `head` does the same with `stream=True`, such as `get[stream=True]`. This takes
-        any method, and with `data`, sends a body with a method whose own function takes none, such as DELETE.
-
-        The session can be used while the response is being read, including for other streams. They share its
-        cookies and open connections. The response may also outlive the session.
-
-        `Timeout.total` only limits the time until the headers arrive, and `Timeout.idle` each wait for more data.
-        The session's `retry` policy applies until this returns: a failure while the body is read is raised by the
-        method that reads it, since part of the body may have been used already.
-
-        Parameters:
-            A: The concrete `Auth` scheme type, inferred from `auth`.
-            method: The HTTP method to use for the request.
-
-        Args:
-            url: The URL to which the request is sent.
-            headers: HTTP headers to include in the request.
-            query_parameters: Query parameters to include in the request.
-            auth: The authentication scheme to apply to the request. By default, none.
-            allow_redirects: Per-request override for following redirects; falls back to the session default when None.
-
-        Returns:
-            The response. Its status and headers have been received, and its body is read from it.
-
-        Raises:
-            RequestError: If the request fails before the response's headers have been received.
-
-        #### Examples:
-        ```mojo
-        from floki.session import Session
-
-        def main() raises:
-            var session = Session()
-            var response = session.stream[.delete]("https://httpbingo.org/anything")
-            response.raise_for_status()
-            while case .some(line) = response.next_line():
-                print(line)
-        ```
-        """
-        return self._stream[method](
-            url^,
-            headers^,
-            List[Byte](),
-            query_parameters,
-            auth,
-            allow_redirects,
-        )
-
-    def stream[
-        A: Auth, //, method: RequestMethod = .post
-    ](
-        mut self,
-        var url: String,
-        data: emberjson.Object,
-        var headers: Headers = Headers(),
-        query_parameters: Dict[String, String] = Dict[String, String](),
-        auth: A = NoAuth(),
-        allow_redirects: Optional[Bool] = None,
-    ) raises RequestError -> StreamingResponse:
-        """Sends a request with a JSON object, and returns as soon as the response's headers arrive.
-
-        See `stream` without `data` for how timeouts, retries and the session apply. For POST, PUT, PATCH and
-        QUERY, the method's own function with `stream=True` does the same.
-
-        Parameters:
-            A: The concrete `Auth` scheme type, inferred from `auth`.
-            method: The HTTP method to use for the request.
-
-        Args:
-            url: The URL to which the request is sent.
-            data: The JSON object to send.
-            headers: HTTP headers to include in the request.
-            query_parameters: Query parameters to include in the request.
-            auth: The authentication scheme to apply to the request. By default, none.
-            allow_redirects: Per-request override for following redirects; falls back to the session default when None.
-
-        Returns:
-            The response. Its status and headers have been received, and its body is read from it.
-
-        Raises:
-            RequestError: If the request fails before the response's headers have been received.
-
-        #### Examples:
-        ```mojo
-        from floki.session import Session
-
-        def main() raises:
-            var session = Session()
-            var response = session.stream[.delete]("https://httpbingo.org/anything", data={"key": "value"})
-            while case .some(line) = response.next_line():
-                print(line)
-        ```
-        """
-        # Not `stream` with `data`, which would pick this overload again.
-        var body = _owned_body(data, headers, self.headers)
-        return self._stream[method](url, headers^, body^, query_parameters, auth, allow_redirects)
-
-    def stream[
-        D: Deinitable, A: Auth, //, method: RequestMethod = .post
-    ](
-        mut self,
-        var url: String,
-        data: D,
-        var headers: Headers = Headers(),
-        query_parameters: Dict[String, String] = Dict[String, String](),
-        auth: A = NoAuth(),
-        allow_redirects: Optional[Bool] = None,
-    ) raises RequestError -> StreamingResponse:
-        """Sends a request with a body, and returns as soon as the response's headers arrive.
-
-        `data` is sent as by `post`, except that the request owns its body, so it may outlive `data`: bytes are
-        copied, and a file may be closed once this returns, even if the server has not received all of it yet.
-
-        See `stream` without `data` for how timeouts, retries and the session apply. For POST, PUT, PATCH and
-        QUERY, the method's own function with `stream=True` does the same.
-
-        Parameters:
-            D: The type of `data`. If it conforms to `Payload`, this function will use it's `owned_body` method. Otherwise, data will be seralized to a JSON string.
-            A: The concrete `Auth` scheme type, inferred from `auth`.
-            method: The HTTP method to use for the request.
-
-        Args:
-            url: The URL to which the request is sent.
-            data: The body of the request.
-            headers: HTTP headers to include in the request.
-            query_parameters: Query parameters to include in the request.
-            auth: The authentication scheme to apply to the request. By default, none.
-            allow_redirects: Per-request override for following redirects; falls back to the session default when None.
-
-        Returns:
-            The response. Its status and headers have been received, and its body is read from it.
-
-        Raises:
-            RequestError: If the body cannot be produced, or the request fails before the response's headers have been
-                received.
-
-        #### Examples:
-        ```mojo
-        from floki.session import Session
-
-        def main() raises:
-            var session = Session()
-            with open("data.json", "r") as file:
-                var response = session.stream[.delete]("https://httpbingo.org/anything", data=file)
-                while case .some(line) = response.next_line():
-                    print(line)
-        ```
-        """
-        var body = _owned_body(data, headers, self.headers)
-        return self._stream[method](url, headers^, body^, query_parameters, auth, allow_redirects)
-
     def _stream[
         A: Auth, //, method: RequestMethod
     ](
@@ -1029,7 +863,7 @@ struct Session:
         Parameters:
             A: The concrete `Auth` scheme type, inferred from `auth`.
             stream: Whether to return as soon as the response's headers arrive, as a `StreamingResponse` whose body
-                is read while it arrives. See `stream` for how timeouts, retries and the session apply then.
+                is read while it arrives. See `StreamingResponse` for how timeouts, retries and the session apply then.
 
         Args:
             url: The URL to which the request is sent.
@@ -1095,7 +929,7 @@ struct Session:
         Parameters:
             A: The concrete `Auth` scheme type, inferred from `auth`.
             stream: Whether to return as soon as the response's headers arrive, as a `StreamingResponse` whose body
-                is read while it arrives. See `stream` for how timeouts, retries and the session apply then.
+                is read while it arrives. See `StreamingResponse` for how timeouts, retries and the session apply then.
 
         Args:
             url: The URL to which the request is sent.
@@ -1173,7 +1007,7 @@ struct Session:
             D: The type of `data`. If it conforms to `Payload`, this function will use it's `owned_body` method. Otherwise, data will be seralized to a JSON string.
             A: The concrete `Auth` scheme type, inferred from `auth`.
             stream: Whether to return as soon as the response's headers arrive, as a `StreamingResponse` whose body
-                is read while it arrives. See `stream` for how timeouts, retries and the session apply then.
+                is read while it arrives. See `StreamingResponse` for how timeouts, retries and the session apply then.
 
         Args:
             url: The URL to which the request is sent.
@@ -1247,7 +1081,7 @@ struct Session:
         Parameters:
             A: The concrete `Auth` scheme type, inferred from `auth`.
             stream: Whether to return as soon as the response's headers arrive, as a `StreamingResponse` whose body
-                is read while it arrives. See `stream` for how timeouts, retries and the session apply then.
+                is read while it arrives. See `StreamingResponse` for how timeouts, retries and the session apply then.
 
         Args:
             url: The URL to which the request is sent.
@@ -1321,7 +1155,7 @@ struct Session:
             D: The type of `data`. If it conforms to `Payload`, this function will use it's `owned_body` method. Otherwise, data will be seralized to a JSON string.
             A: The concrete `Auth` scheme type, inferred from `auth`.
             stream: Whether to return as soon as the response's headers arrive, as a `StreamingResponse` whose body
-                is read while it arrives. See `stream` for how timeouts, retries and the session apply then.
+                is read while it arrives. See `StreamingResponse` for how timeouts, retries and the session apply then.
 
         Args:
             url: The URL to which the request is sent.
@@ -1392,7 +1226,7 @@ struct Session:
         Parameters:
             A: The concrete `Auth` scheme type, inferred from `auth`.
             stream: Whether to return as soon as the response's headers arrive, as a `StreamingResponse` whose body
-                is read while it arrives. See `stream` for how timeouts, retries and the session apply then.
+                is read while it arrives. See `StreamingResponse` for how timeouts, retries and the session apply then.
 
         Args:
             url: The URL to which the request is sent.
@@ -1466,7 +1300,7 @@ struct Session:
             D: The type of `data`. If it conforms to `Payload`, this function will use it's `owned_body` method. Otherwise, data will be seralized to a JSON string.
             A: The concrete `Auth` scheme type, inferred from `auth`.
             stream: Whether to return as soon as the response's headers arrive, as a `StreamingResponse` whose body
-                is read while it arrives. See `stream` for how timeouts, retries and the session apply then.
+                is read while it arrives. See `StreamingResponse` for how timeouts, retries and the session apply then.
 
         Args:
             url: The URL to which the request is sent.
@@ -1536,7 +1370,7 @@ struct Session:
         Parameters:
             A: The concrete `Auth` scheme type, inferred from `auth`.
             stream: Whether to return as soon as the response's headers arrive, as a `StreamingResponse` whose body
-                is read while it arrives. See `stream` for how timeouts, retries and the session apply then.
+                is read while it arrives. See `StreamingResponse` for how timeouts, retries and the session apply then.
 
         Args:
             url: The URL to which the request is sent.
@@ -1596,7 +1430,7 @@ struct Session:
         Parameters:
             A: The concrete `Auth` scheme type, inferred from `auth`.
             stream: Whether to return as soon as the response's headers arrive, as a `StreamingResponse` whose body
-                is read while it arrives. See `stream` for how timeouts, retries and the session apply then.
+                is read while it arrives. See `StreamingResponse` for how timeouts, retries and the session apply then.
 
         Args:
             url: The URL to which the request is sent.
@@ -1670,7 +1504,7 @@ struct Session:
             D: The type of `data`. If it conforms to `Payload`, this function will use it's `owned_body` method. Otherwise, data will be seralized to a JSON string.
             A: The concrete `Auth` scheme type, inferred from `auth`.
             stream: Whether to return as soon as the response's headers arrive, as a `StreamingResponse` whose body
-                is read while it arrives. See `stream` for how timeouts, retries and the session apply then.
+                is read while it arrives. See `StreamingResponse` for how timeouts, retries and the session apply then.
 
         Args:
             url: The URL to which the request is sent.
@@ -1786,7 +1620,7 @@ struct Session:
         Parameters:
             A: The concrete `Auth` scheme type, inferred from `auth`.
             stream: Whether to return as soon as the response's headers arrive, as a `StreamingResponse` whose body
-                is read while it arrives. See `stream` for how timeouts, retries and the session apply then.
+                is read while it arrives. See `StreamingResponse` for how timeouts, retries and the session apply then.
 
         Args:
             url: The URL to which the request is sent.

@@ -213,8 +213,7 @@ def main() raises -> None:
 | `write_to(path)` | Writes the rest of the body to a file, and returns its size. |
 
 Every request method but `head` takes `stream=True`, and with it the same arguments as without, such as
-`data` for `post`, including an open file. `Session.stream` with the method, such as `stream[.delete]`,
-also sends a body with a method whose own function takes none. For example, to read server-sent events
+`data` for `post`, including an open file. For example, to read server-sent events
 from an API that takes JSON:
 
 ```mojo

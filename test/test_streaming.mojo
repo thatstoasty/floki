@@ -178,9 +178,6 @@ def test_empty_body_and_trailers() raises -> None:
     assert_false(Bool(empty.next_chunk()))
     var trailers = session.get[stream=True](_url("/trailers"))
     assert_equal(_text(trailers), "body")
-    var head = session.stream[.head](String(TEST_ENDPOINT, "/get"))
-    assert_equal(head.status, Status.OK)
-    assert_false(Bool(head.next_chunk()))
 
 
 def test_large_body_arrives_in_small_chunks() raises -> None:
@@ -516,21 +513,21 @@ def test_json_objects_take_every_path() raises -> None:
 
 def test_request_bodies_for_methods_that_usually_have_none() raises -> None:
     var session = Session()
-    var get = session.stream[.get](_url("/echo"), data={"a": "b"})
-    assert_equal(_text(get), 'GET application/json {"a":"b"}')
-    var delete = session.stream[.delete](_url("/echo"), data="raw".as_bytes(), headers={"Content-Type": "text/plain"})
-    assert_equal(_text(delete), "DELETE text/plain raw")
-    var options = session.stream[.options](_url("/echo"), data=FormData({"a": "b"}))
-    assert_equal(_text(options), "OPTIONS application/x-www-form-urlencoded a=b")
+    # Their own methods take no body, so it goes through `send`.
+    var object: emberjson.Object = {"a": "b"}
+    var get = session.send[.get](_url("/echo"), {}, object)
+    assert_equal(String(get.as_text()), 'GET application/json {"a":"b"}')
+    var delete = session.send[.delete](_url("/echo"), {"Content-Type": "text/plain"}, "raw".as_bytes())
+    assert_equal(String(delete.as_text()), "DELETE text/plain raw")
+    var options = session.send[.options](_url("/echo"), {}, FormData({"a": "b"}))
+    assert_equal(String(options.as_text()), "OPTIONS application/x-www-form-urlencoded a=b")
     # Without a body, nothing changes.
     var empty = session.delete[stream=True](_url("/echo"))
     assert_equal(_text(empty), "DELETE - ")
-    var buffered = session.send[.delete](_url("/echo"), {"Content-Type": "text/plain"}, "raw".as_bytes())
-    assert_equal(String(buffered.as_text()), "DELETE text/plain raw")
 
     var message = String("")
     try:
-        _ = session.stream[.head](_url("/echo"), data="raw".as_bytes())
+        _ = session.send[.head](_url("/echo"), {}, "raw".as_bytes())
     except e:
         message = String(e)
     assert_true("HEAD request cannot have a body" in message, message)

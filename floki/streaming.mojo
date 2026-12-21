@@ -311,7 +311,8 @@ def _cookies(handle: CURL) raises -> CookieJar:
 struct StreamingResponse(Boolable):
     """An HTTP response whose body is read while it arrives.
 
-    `Session.get[stream=True]`, `Session.post[stream=True]` and `Session.stream` return one.
+    A request method of `Session` returns one when called with `stream=True`, such as `get[stream=True]`: every
+    method but `head`, which has no body. It returns as soon as the response's headers arrive.
 
     The status and headers are there from the start. The body is not: read it with one of `next_chunk`,
     `next_line`, `next_event`, `read` and `write_to`, or loop over `chunks`, `lines` or `events`. Each continues
@@ -319,6 +320,14 @@ struct StreamingResponse(Boolable):
 
     Data is only received during those calls. When the caller is slow, the server has to wait, so a large
     body does not fill the memory.
+
+    `Timeout.total` only limits the time until the headers arrive, and `Timeout.idle` each wait for more data.
+    The session's `retry` policy applies until the request returns: a failure while the body is read is raised
+    by the method that reads it, since part of the body may have been used already.
+
+    The session can be used while the body is being read, including for other streams. They share its cookies
+    and open connections, and the response may also outlive the session. Use a session and its streams from one
+    thread at a time.
 
     The connection is closed when this is destroyed, which happens after its last use, or with `close`.
     Once the body was read to its end, the session can use the connection again instead.
