@@ -51,44 +51,42 @@ pixi add -s ./path/to/floki && pixi install
 
 ## Configuring library paths
 
-> Note: Mojo cannot currently support calling C functions with variadic arguments, and the libcurl client interface makes heavy use of them. Floki uses my small shim C library `curl_wrapper`, which provides a thin wrapper around libcurl to avoid this issue.
+Floki leverages `mojo-curl` as an FFI interface to `libcurl`, which it loads as a dynamic library at runtime. `mojo-curl` looks for `libcurl` in this order:
 
-Floki leverages `mojo-curl` as an FFI interface to `libcurl`, and it needs to locate two dynamic libraries at runtime: `libcurl` and `libcurl_wrapper` (the thin C shim that wraps libcurl's variadic functions).
+1. The `LIBCURL_LIB_PATH` compile-time define (`-D LIBCURL_LIB_PATH=...`).
+2. The `LIBCURL_LIB_PATH` environment variable.
+3. The active Pixi environment, via `$CONDA_PREFIX`:
 
-### Default behavior
+| macOS | Linux |
+| --- | --- |
+| `$CONDA_PREFIX/lib/libcurl.dylib` | `$CONDA_PREFIX/lib/libcurl.so` |
 
-By default, the library looks for both in your project's Pixi environment:
-
-| Library | macOS | Linux |
-| --- | --- | --- |
-| libcurl | `.pixi/envs/default/lib/libcurl.dylib` | `.pixi/envs/default/lib/libcurl.so` |
-| curl_wrapper | `.pixi/envs/default/lib/libcurl_wrapper.dylib` | `.pixi/envs/default/lib/libcurl_wrapper.so` |
-
-If you're working in a Pixi environment, the libraries will already be in the expected location and no additional configuration is needed.
+If you run your program through `pixi run` (or inside `pixi shell`), `CONDA_PREFIX` is set and `libcurl` is already in the expected location, so no additional configuration is needed.
 
 ### Custom library paths
 
-If your libraries are in a different location, you can override the paths using either **environment variables** or **compile-time defines**.
+If you run outside of the Pixi environment, such as a binary compiled with `mojo build`, or want to load a different `libcurl`, point Floki at it with either an **environment variable** or a **compile-time define**.
 
-#### Environment variables
+#### Environment variable
 
-Set `LIBCURL_LIB_PATH` and `CURL_WRAPPER_LIB_PATH` before running your program:
-
-```bash
-export LIBCURL_LIB_PATH="/usr/lib/libcurl.so"
-export CURL_WRAPPER_LIB_PATH="/opt/mylibs/libcurl_wrapper.so"
-mojo run my_program.mojo
-```
-
-#### Compile-time defines
-
-Pass the paths as `-D` flags when compiling or running:
+Set `LIBCURL_LIB_PATH` before running your program:
 
 ```bash
-mojo run -D LIBCURL_LIB_PATH="/usr/lib/libcurl.so" -D CURL_WRAPPER_LIB_PATH="/opt/mylibs/libcurl_wrapper.so" my_program.mojo
+mojo build my_program.mojo -o my_program
+LIBCURL_LIB_PATH="/usr/lib/libcurl.so" ./my_program
 ```
 
-Compile-time defines take priority over environment variables. If neither is set, the default Pixi environment paths are used.
+See [`examples/env_var_loading`](examples/env_var_loading) for a runnable version of this, which builds a binary and runs it with only `LIBCURL_LIB_PATH` to find `libcurl`.
+
+#### Compile-time define
+
+Pass the path as a `-D` flag when compiling or running:
+
+```bash
+mojo build -D LIBCURL_LIB_PATH="/usr/lib/libcurl.so" my_program.mojo -o my_program
+```
+
+The compile-time define takes priority over the environment variable, which takes priority over the Pixi environment.
 
 ## Features
 
