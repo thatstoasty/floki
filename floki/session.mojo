@@ -884,7 +884,7 @@ struct Session:
             return self.send[.get](
                 url=url^,
                 headers=headers^,
-                data=List[Byte](),
+                data=RequestData(List[Byte]()),
                 query_parameters=query_parameters,
                 auth=auth,
                 allow_redirects=allow_redirects,
@@ -1385,7 +1385,7 @@ struct Session:
             return self.send[.delete](
                 url=url^,
                 headers=headers^,
-                data=List[Byte](),
+                data=RequestData(List[Byte]()),
                 query_parameters=query_parameters,
                 auth=auth,
                 allow_redirects=allow_redirects,
@@ -1576,7 +1576,7 @@ struct Session:
         return self.send[.head](
             url=url,
             headers=headers^,
-            data=List[Byte](),
+            data=RequestData(List[Byte]()),
             query_parameters=query_parameters,
             auth=auth,
             allow_redirects=allow_redirects,
@@ -1635,7 +1635,7 @@ struct Session:
             return self.send[.options](
                 url=url^,
                 headers=headers^,
-                data=List[Byte](),
+                data=RequestData(List[Byte]()),
                 query_parameters=query_parameters,
                 auth=auth,
                 allow_redirects=allow_redirects,
