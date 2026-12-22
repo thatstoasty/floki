@@ -385,6 +385,10 @@ def _configure[
     except e:
         raise _rejected(stage, e)
 
+    # This may fail, so it comes before the list below, and it sees the headers as they will be sent.
+    comptime if A != NoAuth:
+        auth.configure(easy, headers, data)
+
     # The list is made last, as it must be freed: nothing else may fail while it is held.
     var header_list = CurlList(headers._inner)
 
@@ -592,7 +596,7 @@ struct Session:
             data,
             query_parameters,
             auth,
-            allow_redirects.or_else(self.allow_redirects),
+            allow_redirects.or_else(self.allow_redirects and A.FOLLOWS_REDIRECTS),
             self.headers,
             self.timeout.connect,
             self.proxy,
@@ -775,7 +779,7 @@ struct Session:
         Raises:
             RequestError: If the request fails before the response's headers have been received.
         """
-        var follow_redirects = allow_redirects.or_else(self.allow_redirects)
+        var follow_redirects = allow_redirects.or_else(self.allow_redirects and A.FOLLOWS_REDIRECTS)
 
         # A handle of its own lets the session go on, and the share gives it the session's cookies and connections.
         var easy = Easy()

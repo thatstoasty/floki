@@ -1,5 +1,5 @@
 """Floki: An HTTP client library for Mojo!"""
-from floki.auth import Auth, BasicAuth, BearerAuth, NoAuth
+from floki.auth import Auth, AwsSigV4Auth, BasicAuth, BearerAuth, NoAuth
 from floki.body import Body
 from floki.cookie.cookie_jar import CookieJar, CookieKey
 from floki.cookie.same_site import SameSite
