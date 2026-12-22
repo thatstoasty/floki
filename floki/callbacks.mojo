@@ -13,7 +13,7 @@ from mojo_curl.info import Info
 from std.ffi import ErrNo, c_char, c_double, c_int, c_size_t, external_call, get_errno
 from std.io import BorrowedFileDescriptor, FileDescriptor
 from std.memory import unsafe_memcpy
-from std.os import SEEK_CUR
+from std.os import SEEK_CUR, SEEK_END, SEEK_SET
 from std.sys import size_of, stderr
 from std.time import perf_counter_ns
 
@@ -110,6 +110,8 @@ struct FileUpload:
     """A duplicate of the file's descriptor, which this closes."""
     var _start: Optional[Int]
     """Where the body starts in the file, or `None` if the file cannot be rewound (a pipe, say)."""
+    var _length: Optional[Int]
+    """The size of the body in bytes, or `None` if it is not known until it has been read."""
     var _position: Int
     """How much of the body has been read."""
 
@@ -125,8 +127,13 @@ struct FileUpload:
         self._fd = FileDescriptor(copy_borrowed=BorrowedFileDescriptor(file))
         self._position = 0
         self._start = None
+        self._length = None
         try:
-            self._start = Int(file.seek(0, SEEK_CUR))
+            var start = Int(file.seek(0, SEEK_CUR))
+            self._start = start
+            var end = Int(file.seek(0, SEEK_END))
+            _ = file.seek(start, SEEK_SET)
+            self._length = max(end - start, 0)
         except:
             pass  # It can still be sent once.
 
@@ -154,6 +161,7 @@ struct FileUpload:
         """
         self._fd = FileDescriptor(copy_borrowed=BorrowedFileDescriptor(duplicate._fd))
         self._start = duplicate._start
+        self._length = duplicate._length
         self._position = 0
 
     def seek(mut self, offset: Int) -> Bool:
