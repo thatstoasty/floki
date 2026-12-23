@@ -43,6 +43,8 @@ def _set_post_fields[origin: ImmOrigin, //](mut easy: Easy, data: Span[Byte, ori
 def _set_file_body[origin: ImmOrigin, //](mut easy: Easy, data: Pointer[FileUpload, origin]) raises CurlError:
     """Reads the request body from a file, rewinding it if libcurl has to send it again.
 
+    The body is sent with a `Content-Length` if its size is known, and chunked otherwise.
+
     Parameters:
         origin: The origin of the upload.
 
@@ -53,6 +55,9 @@ def _set_file_body[origin: ImmOrigin, //](mut easy: Easy, data: Pointer[FileUplo
     Raises:
         CurlError: If libcurl rejects an option.
     """
+    if case .some(length) = data[]._length:
+        # The first applies to an upload (PUT), and the second to every other method.
+        _ = easy.read_file_size(length).post_field_size_large(length)
     var userdata = Pointer(to=data[]).unsafe_bitcast[NoneType]()
     _ = easy.read_function(fd_read_callback).read_data(userdata)
     # The binding asks for a mutable pointer, but the callback only reads the upload.

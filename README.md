@@ -27,6 +27,28 @@ You'll need to enable the `pixi-build` preview by adding this to the workspace s
 preview = ["pixi-build"]
 ```
 
+Then, add `"https://prefix.dev/pixi-build-backends"` to the list of channels in your `pixi.toml` file. You can add it with:
+
+```bash
+pixi workspace channel add "https://prefix.dev/pixi-build-backends"
+```
+
+Next, ensure that Modular's `mojo-forge` Conda channel is included in your `Pixi` project's workspace channel list. You can add it with:
+
+```bash
+pixi workspace channel add "https://forge.mojolang.org"
+```
+
+### Installing it from `mojo-forge`
+
+Add `stump` to your project's dependencies and install it from Modular's `mojo-forge` Conda channel with the following command:
+
+```bash
+pixi add stump && pixi install
+```
+
+This will add `stump` to your project's dependencies and install it along with its dependencies.
+
 ### Building it from source
 
 There's two ways to build `floki` from source: directly from the Git repository or by cloning the repository locally.
@@ -36,7 +58,7 @@ There's two ways to build `floki` from source: directly from the Git repository 
 Run the following commands in your terminal:
 
 ```bash
-pixi add floki --git "https://github.com/thatstoasty/floki.git" --tag "v0.6.0" && pixi install
+pixi add floki --git "https://github.com/thatstoasty/floki.git" --tag "v0.6.1" && pixi install
 ```
 
 #### Building from source: Local
@@ -96,7 +118,7 @@ Floki aims to provide a `requests`-like experience on top of `libcurl`.
 - `query` for the QUERY method ([RFC 10008](https://www.rfc-editor.org/rfc/rfc10008.html)): a safe, idempotent request that carries its query in the body.
 - One-shot free functions (`floki.get(...)`) or a reusable `Session` that persists configuration across requests.
 - Request bodies from JSON, form-encoded data, raw bytes, files, or your own structs.
-- Authentication helpers (Basic, Bearer) plus a pluggable `Auth` trait for custom schemes.
+- Authentication helpers (Basic, Bearer, AWS SigV4) plus a pluggable `Auth` trait for custom schemes.
 - Query parameters, custom headers, and automatic redirect handling.
 - Cookie parsing and a cookie jar.
 - Ergonomic responses: status-class checks, body as text/bytes/typed or dynamic JSON, and case-insensitive headers.
@@ -325,6 +347,38 @@ struct ApiKeyAuth(Auth):
 ```
 
 A header you set explicitly on the request always takes precedence over the `auth` argument.
+
+#### AWS requests
+
+`AwsSigV4Auth` signs requests to AWS APIs, and to S3-compatible services, with Signature Version 4:
+
+```mojo
+import floki
+from floki.auth import AwsSigV4Auth
+
+def main() raises -> None:
+    # Reads AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN and AWS_REGION.
+    var auth = AwsSigV4Auth.from_env(service="dynamodb")
+    var r = floki.post(
+        "https://dynamodb.us-east-1.amazonaws.com/",
+        headers={
+            "X-Amz-Target": "DynamoDB_20120810.ListTables",
+            "Content-Type": "application/x-amz-json-1.0",
+        },
+        data={"Limit": 10},
+        auth=auth,
+    )
+
+    # Or pass the credentials yourself.
+    var s3 = AwsSigV4Auth("AKIA...", "secret", region="us-east-1", service="s3")
+    with open("photo.jpg", "r") as f:
+        _ = floki.put("https://my-bucket.s3.us-east-1.amazonaws.com/photo.jpg", data=f, auth=s3)
+```
+
+- Signed requests do not follow redirects unless the request passes `allow_redirects=True`, since the session
+  token would be sent to the new host.
+- To send a file to a service other than S3, set the `X-Amz-Content-Sha256` header to the hex SHA-256 of its contents.
+- It cannot be used with `Session(path_as_is=True)`, and does not create presigned URLs.
 
 ### Query parameters
 
