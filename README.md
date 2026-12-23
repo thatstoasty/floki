@@ -27,6 +27,28 @@ You'll need to enable the `pixi-build` preview by adding this to the workspace s
 preview = ["pixi-build"]
 ```
 
+Then, add `"https://prefix.dev/pixi-build-backends"` to the list of channels in your `pixi.toml` file. You can add it with:
+
+```bash
+pixi workspace channel add "https://prefix.dev/pixi-build-backends"
+```
+
+Next, ensure that Modular's `mojo-forge` Conda channel is included in your `Pixi` project's workspace channel list. You can add it with:
+
+```bash
+pixi workspace channel add "https://forge.mojolang.org"
+```
+
+### Installing it from `mojo-forge`
+
+Add `stump` to your project's dependencies and install it from Modular's `mojo-forge` Conda channel with the following command:
+
+```bash
+pixi add stump && pixi install
+```
+
+This will add `stump` to your project's dependencies and install it along with its dependencies.
+
 ### Building it from source
 
 There's two ways to build `floki` from source: directly from the Git repository or by cloning the repository locally.
@@ -36,7 +58,7 @@ There's two ways to build `floki` from source: directly from the Git repository 
 Run the following commands in your terminal:
 
 ```bash
-pixi add floki --git "https://github.com/thatstoasty/floki.git" --tag "v0.6.0" && pixi install
+pixi add floki --git "https://github.com/thatstoasty/floki.git" --tag "v0.6.1" && pixi install
 ```
 
 #### Building from source: Local
