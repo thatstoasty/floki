@@ -1,6 +1,6 @@
 [workspace]
 name = "floki"
-version = "0.6.1"
+version = "0.6.2"
 description = "Requests like HTTP client leveraging libcurl under the hood."
 authors = ["Mikhail Tavarez <miktavarez@gmail.com>"]
 channels = [
