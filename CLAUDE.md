@@ -28,7 +28,10 @@ pixi run mojo format ./
 
 # Use predefined tasks from pixi.toml
 pixi run main              # Run main example
-pixi run test              # Run tests
+pixi run tests             # Run test/unit and test/integration, with mojo-pytest
+pixi run unit_tests        # Run test/unit only (no network)
+pixi run integration_tests # Run test/integration only
+pixi run readme_example_tests  # Build the Mojo code blocks in README.md
 pixi run hello             # Run hello.mojo
 
 # Common Pixi tasks available in different directories:
@@ -49,7 +52,9 @@ floki/
 ├── examples/       # Floki package examples
 ├── floki/          # Floki HTTP client library (Mojo)
 │   └── cookie/     # HTTP cookie handling
-├── test/           # Tests for floki.
+├── test/           # Tests for floki, run with mojo-pytest (see pytest.ini)
+│   ├── unit/       # Tests that don't use the network
+│   └── integration/  # Tests that send requests, with their servers and data
 └── utils/          # Testing utilities
 ```
 

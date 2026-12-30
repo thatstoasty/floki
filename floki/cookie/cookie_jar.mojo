@@ -1,6 +1,6 @@
 """The `CookieJar` type for storing and managing a collection of cookies."""
+from floki.cookie.datetime import DateTime
 from mojo_curl.list import CurlList
-from mojo_datetime import DateTime
 from std.collections.dict import Hasher
 
 from floki.cookie.cookie import Cookie

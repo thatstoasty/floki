@@ -14,7 +14,7 @@ from floki.streaming import StreamingResponse
 from floki.timeout import Timeout
 from harness import TEST_ENDPOINT, run_suite
 from mojo_curl.result import Result
-from std.os import getenv, listdir, remove, setenv
+from std.os import getenv, listdir, makedirs, remove, setenv
 from std.pathlib import Path
 from std.subprocess import run
 from std.testing import TestSuite, assert_equal, assert_false, assert_true
@@ -563,16 +563,16 @@ def test_body_is_still_sent_after_the_response_starts() raises -> None:
 def test_stream_a_file() raises -> None:
     var session = Session(retry=Retry(max_retries=2, status_forcelist=[503]))
     var content: String
-    with open("test/data/file.json", "r") as f:
+    with open("test/integration/data/file.json", "r") as f:
         content = f.read()
     for path in ["/echo", "/redirect"]:
-        with open("test/data/file.json", "r") as f:
+        with open("test/integration/data/file.json", "r") as f:
             var response = session.post[stream=True](_url(path), data=f, headers={"Content-Type": "text/plain"})
             assert_equal(_text(response), "POST text/plain " + content)
             # Sending the file does not move the caller's position.
             assert_equal(f.read(), content)
     # A retry starts where the first attempt did.
-    with open("test/data/file.json", "r") as f:
+    with open("test/integration/data/file.json", "r") as f:
         _ = f.seek(5)
         var response = session.post[stream=True](_url("/flaky"), data=f)
         assert_equal(response.status, Status.OK)
@@ -591,7 +591,7 @@ def test_stream_request_data() raises -> None:
     # The stream sends a duplicate of the upload, which starts from the body's beginning.
     var content: String
     var upload: FileUpload
-    with open("test/data/file.json", "r") as f:
+    with open("test/integration/data/file.json", "r") as f:
         content = f.read()
         _ = f.seek(0)
         upload = FileUpload(f)
@@ -629,7 +629,7 @@ def test_pipe_is_sent_once() raises -> None:
 
 def test_sent_files_are_closed() raises -> None:
     var session = Session()
-    with open("test/data/file.json", "r") as f:
+    with open("test/integration/data/file.json", "r") as f:
         _ = session.post(_url("/echo"), data=f)
         var before = len(listdir("/dev/fd"))
         for _ in range(10):
@@ -735,7 +735,9 @@ def test_stream_from_endpoint() raises -> None:
 
 
 def main() raises -> None:
-    var port = run("python3 test/streaming_server.py").strip()
+    # The tests write files there.
+    makedirs("build", exist_ok=True)
+    var port = run("python3 test/integration/streaming_server.py").strip()
     _ = setenv(SERVER, String("http://127.0.0.1:", port))
     _ = setenv("FLOKI_STREAMING_FILE", String("build/streaming-", port, ".bin"))
     try:

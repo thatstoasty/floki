@@ -89,7 +89,7 @@ def test_query_bytes() raises -> None:
 
 def test_query_file() raises -> None:
     var session = Session()
-    with open("test/data/file.json", "r") as file:
+    with open("test/integration/data/file.json", "r") as file:
         var response = session.query(ECHO, data=file, headers={"Content-Type": "application/json"})
         assert_equal(response.status, Status.OK)
         assert_equal(_echoed(response, "method"), "QUERY")
@@ -128,7 +128,7 @@ def test_free_function_query_bytes() raises -> None:
 
 
 def test_free_function_query_file() raises -> None:
-    with open("test/data/file.json", "r") as file:
+    with open("test/integration/data/file.json", "r") as file:
         var response = floki.query(ECHO, data=file, headers={"Content-Type": "application/json"})
         assert_equal(_echoed(response, "method"), "QUERY")
         assert_false(_echoed(response, "data") == "")

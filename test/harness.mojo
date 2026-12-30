@@ -9,7 +9,7 @@ def main() raises:
     run_suite(TestSuite.discover_tests[__functions_in_module()]())
 ```
 
-Run directly (`mojo -I . test/test_x.mojo`), the suite runs as it always has. When the runner starts
+Run directly (`mojo -I . -I test test/unit/test_x.mojo`), the suite runs as it always has. When the runner starts
 the file, it passes `--report <path>` as the first arguments; `run_suite` then runs the tests with
 `TestSuite.generate_report`, writes one record per test to that path, and prints nothing. Any
 `--only`/`--skip` arguments after it go to the suite as usual.
@@ -33,7 +33,7 @@ from std.testing.suite import TestResult, TestSuiteReport
 comptime TEST_ENDPOINT = get_defined_string["TEST_ENDPOINT", "https://httpbingo.org"]()
 """The base URL of the httpbin service the tests talk to, with no trailing slash.
 
-Set it with `-D TEST_ENDPOINT=<url>` (for the runner: `pixi run tests -D ASSERT=all -D TEST_ENDPOINT=<url>`)
+Set it with `-D TEST_ENDPOINT=<url>` (with pytest: `pixi run tests --mojo-build-args="-D TEST_ENDPOINT=<url>"`)
 to point the tests at a local httpbin, such as the go-httpbin service in CI. Defaults to `https://httpbingo.org`.
 Tests that exercise TLS itself keep using `https://httpbingo.org` whatever this is set to.
 """

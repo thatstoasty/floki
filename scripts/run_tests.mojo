@@ -6,14 +6,14 @@ file `--report <path>`; the file's `main` hands its suite to `run_suite` (`test/
 which writes one record per test there. A file that exits without writing one is reported as an
 error with its output, which is how compile errors and crashes show up.
 
-Build and run it with `pixi run tests`, or by hand:
+`pixi run tests` uses mojo-pytest instead. To build and run this one:
 
 ```
 mojo build -I test scripts/run_tests.mojo -o build/run_tests
 ./build/run_tests [options] [path[::test[,test...]] ...]
 ```
 
-With no paths, runs every `test/test_*.mojo`. A path may be a directory, a file, or a file with
+With no paths, runs every `test_*.mojo` in `test/unit` and `test/integration`. A path may be a directory, a file, or a file with
 `::` and test names, which runs only those tests (`--only`). Run with `-h` for the options.
 """
 
@@ -197,7 +197,8 @@ struct _Options(Movable):
 
 comptime _USAGE = """usage: run_tests [options] [path[::test[,test...]] ...]
 
-Runs Mojo test files in parallel, one process per file. With no paths, runs test/test_*.mojo.
+Runs Mojo test files in parallel, one process per file. With no paths, runs those in
+test/unit and test/integration.
 
 options:
   -j, --jobs N        files to run at once (default: min(cores, 4))
@@ -319,7 +320,8 @@ def _parse_options() raises -> _Options:
         i += 1
 
     if len(options.targets) == 0:
-        _collect_dir("test", options.targets)
+        _collect_dir("test/unit", options.targets)
+        _collect_dir("test/integration", options.targets)
     if options.keyword:
         var kept = List[_Target]()
         for target in options.targets:
@@ -683,6 +685,9 @@ def _command(options: _Options, target: _Target, report_path: String) -> List[St
         args.append(define)
     args.append("-I")
     args.append(".")
+    # For `harness`, which the test files import.
+    args.append("-I")
+    args.append("test")
     args.append(target.path)
     args.append(REPORT_FLAG)
     args.append(report_path)

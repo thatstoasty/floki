@@ -5,17 +5,17 @@ from harness import run_suite
 
 def test_same_site_from_string_none() raises -> None:
     var ss = SameSite("none")
-    assert_true(ss == SameSite.NONE)
+    assert_true(ss == SameSite.none)
 
 
 def test_same_site_from_string_lax() raises -> None:
     var ss = SameSite("lax")
-    assert_true(ss == SameSite.LAX)
+    assert_true(ss == SameSite.lax)
 
 
 def test_same_site_from_string_strict() raises -> None:
     var ss = SameSite("strict")
-    assert_true(ss == SameSite.STRICT)
+    assert_true(ss == SameSite.strict)
 
 
 def test_same_site_invalid_string_raises() raises -> None:
@@ -28,27 +28,27 @@ def test_same_site_invalid_string_raises() raises -> None:
 
 
 def test_same_site_equality() raises -> None:
-    assert_true(SameSite.NONE == SameSite.NONE)
-    assert_true(SameSite.LAX == SameSite.LAX)
-    assert_true(SameSite.STRICT == SameSite.STRICT)
+    assert_true(SameSite.none == SameSite.none)
+    assert_true(SameSite.lax == SameSite.lax)
+    assert_true(SameSite.strict == SameSite.strict)
 
 
 def test_same_site_inequality() raises -> None:
-    assert_true(not (SameSite.NONE == SameSite.LAX))
-    assert_true(not (SameSite.LAX == SameSite.STRICT))
-    assert_true(not (SameSite.NONE == SameSite.STRICT))
+    assert_true(not (SameSite.none == SameSite.lax))
+    assert_true(not (SameSite.lax == SameSite.strict))
+    assert_true(not (SameSite.none == SameSite.strict))
 
 
 def test_same_site_write_to_none() raises -> None:
-    assert_equal(String(SameSite.NONE), "none")
+    assert_equal(String(SameSite.none), "none")
 
 
 def test_same_site_write_to_lax() raises -> None:
-    assert_equal(String(SameSite.LAX), "lax")
+    assert_equal(String(SameSite.lax), "lax")
 
 
 def test_same_site_write_to_strict() raises -> None:
-    assert_equal(String(SameSite.STRICT), "strict")
+    assert_equal(String(SameSite.strict), "strict")
 
 
 def main() raises -> None:

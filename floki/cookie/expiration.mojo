@@ -1,10 +1,5 @@
 """The `Expiration` type used to represent a cookie's session or datetime expiry."""
-from mojo_datetime import TZ_UTC, DateTime, SITimeUnit, TimeDelta, TimeZone
-from mojo_datetime.calendar import UTCFastCal
-
-
-comptime HTTP_DATE_FORMAT = "%a, %d %b %Y %H:%M:%S GMT"
-"""The date format used for the `Expires` attribute of cookies, following the HTTP-date format specified in RFC 7231."""
+from floki.cookie.datetime import DateTime
 
 
 union Expiration(Copyable, Defaultable, Equatable, Writable):
@@ -14,14 +9,14 @@ union Expiration(Copyable, Defaultable, Equatable, Writable):
 
     case session()
     """The cookie has no explicit expiry and lasts for the session."""
-    case datetime(DateTime[TZ_UTC, UTCFastCal])
+    case datetime(DateTime)
     """The cookie expires at a specific datetime."""
 
     def __init__(out self):
         """Constructs a session-scoped Expiration (no explicit expiry)."""
         self = .session()
 
-    def __init__(out self, time: DateTime[TZ_UTC, UTCFastCal]):
+    def __init__(out self, time: DateTime):
         """Constructs an Expiration with a specific datetime.
 
         Args:
@@ -41,7 +36,7 @@ union Expiration(Copyable, Defaultable, Equatable, Writable):
         if text == "0":
             self = .session()
         else:
-            self = .datetime(DateTime[TZ_UTC, UTCFastCal].parse[fmt_str=HTTP_DATE_FORMAT](text))
+            self = .datetime(DateTime.parse_http_date(text))
 
     @staticmethod
     def from_libcurl_expires(text: StringSpan) raises -> Self:
@@ -60,7 +55,7 @@ union Expiration(Copyable, Defaultable, Equatable, Writable):
         var expires_timestamp = atol(text)
         if expires_timestamp == 0:
             return Self()
-        return Self(DateTime.from_unix_epoch(TimeDelta(expires_timestamp)))
+        return Self(DateTime.from_unix_timestamp(expires_timestamp))
 
     @staticmethod
     def invalidate() -> Self:
@@ -69,7 +64,7 @@ union Expiration(Copyable, Defaultable, Equatable, Writable):
         Returns:
             An Expiration representing January 1, 1970.
         """
-        return .datetime(DateTime[TZ_UTC, UTCFastCal](1970, 1, 1, 0, 0, 0, 0))
+        return .datetime(DateTime(1970, 1, 1))
 
     def is_session(self) -> Bool:
         """Checks if this is a session-scoped expiration (no explicit expiry).
@@ -99,9 +94,7 @@ union Expiration(Copyable, Defaultable, Equatable, Writable):
             case .session():
                 return None
             case .datetime(time):
-                var result = String()
-                time.write_to[HTTP_DATE_FORMAT](result)
-                return result^
+                return String(time)
 
     def __eq__(self, other: Self) -> Bool:
         """Compares two Expiration instances for equality.
@@ -130,4 +123,4 @@ union Expiration(Copyable, Defaultable, Equatable, Writable):
             case .session():
                 writer.write("session")
             case .datetime(time):
-                time.write_to[HTTP_DATE_FORMAT](writer)
+                time.write_to(writer)

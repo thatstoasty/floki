@@ -6,7 +6,7 @@ comptime _PERCENT = Byte(37)
 """The `%` byte, introducing a percent-escape."""
 comptime _PLUS = Byte(43)
 """The `+` byte, used to encode a space."""
-comptime _EQUALS = Byte(61)
+comptime _equalS = Byte(61)
 """The `=` byte, separating a form field's name from its value."""
 comptime _AMPERSAND = Byte(38)
 """The `&` byte, separating one form field from the next."""
@@ -126,7 +126,7 @@ def url_encode(data: Dict[String, String]) -> String:
         if i != 0:
             buffer.append(_AMPERSAND)
         _percent_encode_into(entry.key, buffer)
-        buffer.append(_EQUALS)
+        buffer.append(_equalS)
         _percent_encode_into(entry.value, buffer)
 
     # Percent-encoding only ever emits ASCII, so the buffer is valid UTF-8 by construction.

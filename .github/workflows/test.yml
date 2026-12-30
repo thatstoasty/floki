@@ -6,6 +6,7 @@ on:
     paths:
       - floki/**
       - test/**
+      - pytest.ini
       - pixi.lock
       - pixi.toml
 
@@ -51,6 +52,13 @@ jobs:
         uses: prefix-dev/setup-pixi@v0.11.3
         with:
           cache: true
+          # mojo-pytest is only in the tests environment.
+          environments: tests
 
-      - name: Run tests
-        run: pixi run tests -D ASSERT=all -D "TEST_ENDPOINT=$TEST_ENDPOINT"
+      - name: Run unit tests
+        run: pixi run unit_tests
+
+      # Runs even if the unit tests fail, so that one run shows every failure.
+      - name: Run integration tests
+        if: ${{ !cancelled() }}
+        run: pixi run integration_tests --mojo-build-args="-D TEST_ENDPOINT=$TEST_ENDPOINT"

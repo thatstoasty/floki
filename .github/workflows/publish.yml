@@ -3,7 +3,6 @@ name: Publish to mojo-forge
 on:
   push:
     tags: ["v*"]
-  workflow_dispatch:
 
 jobs:
   publish:

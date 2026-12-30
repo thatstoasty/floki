@@ -5,11 +5,11 @@ enum SameSite(Equatable, ImplicitlyCopyable, Writable):
     """Represents the SameSite attribute of an HTTP cookie, which controls when cookies are sent with cross-site requests.
     """
 
-    case NONE
+    case none
     """The cookie will be sent in all contexts, i.e. in responses to both first-party and cross-origin requests. If SameSite=None is used, the cookie Secure attribute must also be set (i.e. the cookie is only sent over secure connections)."""
-    case LAX
+    case lax
     """The cookie is not sent on normal cross-site subrequests (for example to load images or frames into a third party site), but is sent when a user is navigating to the origin site (i.e. when following a link). This is the default value when SameSite isn't specified."""
-    case STRICT
+    case strict
     """The cookie is only sent in a first-party context and not with requests initiated by third party websites."""
 
     def __init__(out self, text: StringSpan) raises:
@@ -22,11 +22,11 @@ enum SameSite(Equatable, ImplicitlyCopyable, Writable):
             Error: If the string does not match a known SameSite value.
         """
         if text == "none":
-            self = .NONE
+            self = .none
         elif text == "lax":
-            self = .LAX
+            self = .lax
         elif text == "strict":
-            self = .STRICT
+            self = .strict
         else:
             raise Error("Invalid SameSite value: ", text)
 
@@ -37,9 +37,9 @@ enum SameSite(Equatable, ImplicitlyCopyable, Writable):
             writer: The writer to which the policy name will be written.
         """
         match self:
-            case .NONE:
+            case .none:
                 writer.write("none")
-            case .LAX:
+            case .lax:
                 writer.write("lax")
-            case .STRICT:
+            case .strict:
                 writer.write("strict")

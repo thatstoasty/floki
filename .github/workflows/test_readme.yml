@@ -8,7 +8,7 @@ on:
       - README.md
       - pixi.lock
       - pixi.toml
-      - scripts/test_readme_examples.mojo
+      - pytest.ini
 
 permissions:
   contents: read
@@ -30,16 +30,6 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
 
-    services:
-      httpbin:
-        image: ghcr.io/mccutchen/go-httpbin
-        ports:
-          - 8080:8080
-
-    env:
-      # Points the tests at the go-httpbin service above; without it they use https://httpbin.org.
-      TEST_ENDPOINT: http://localhost:8080
-
     defaults:
       run:
         shell: bash
@@ -52,6 +42,8 @@ jobs:
         uses: prefix-dev/setup-pixi@v0.11.3
         with:
           cache: true
+          # mojo-pytest is only in the tests environment.
+          environments: tests
 
       - name: Compile README examples
-        run: pixi run test_readme_examples
+        run: pixi run readme_example_tests

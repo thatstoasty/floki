@@ -1,9 +1,9 @@
 """The `Cookie` type representing a single HTTP cookie."""
 # from floki.header import HeaderKey, Header
+from floki.cookie.datetime import DateTime
 from floki.cookie.duration import Duration
 from floki.cookie.expiration import Expiration
 from floki.cookie.same_site import SameSite
-from mojo_datetime import DateTime
 
 
 @fieldwise_init
@@ -11,35 +11,35 @@ struct Cookie(Copyable, Equatable, Writable):
     """Represents an HTTP cookie with its attributes and provides methods for constructing, manipulating, and serializing cookies.
     """
 
-    comptime EXPIRES = "Expires"
+    comptime _expires = "Expires"
     """The `Expires` attribute of a cookie, indicating the expiration date and time of the cookie.
     """
-    comptime MAX_AGE = "Max-Age"
+    comptime _max_age = "Max-Age"
     """The `Max-Age` attribute of a cookie, indicating the maximum age of the cookie in seconds.
     """
-    comptime DOMAIN = "Domain"
+    comptime _domain = "Domain"
     """The `Domain` attribute of a cookie, indicating the domain for which the cookie is valid.
     """
-    comptime PATH = "Path"
+    comptime _path = "Path"
     """The `Path` attribute of a cookie, indicating the URL path for which the cookie is valid.
     """
-    comptime SECURE = "Secure"
+    comptime _secure = "Secure"
     """The `Secure` attribute of a cookie, indicating that the cookie should only be sent over HTTPS.
     """
-    comptime HTTP_ONLY = "HttpOnly"
+    comptime _http_only = "HttpOnly"
     """The `HttpOnly` attribute of a cookie, indicating that the cookie should not be accessible via JavaScript.
     """
-    comptime SAME_SITE = "SameSite"
+    comptime _same_site = "SameSite"
     """The `SameSite` attribute of a cookie, indicating the cross-site request behavior of the cookie.
     """
-    comptime PARTITIONED = "Partitioned"
+    comptime _partitioned = "Partitioned"
     """The `Partitioned` attribute of a cookie, indicating that the cookie is partitioned.
     """
 
-    comptime SEPERATOR = "; "
+    comptime _separator = "; "
     """The separator string used to delimit cookie attributes in the `Set-Cookie` header value.
     """
-    comptime EQUAL = "="
+    comptime _equal = "="
     """The equal sign used to separate cookie attribute names and values in the `Set-Cookie` header value.
     """
 
@@ -63,8 +63,8 @@ struct Cookie(Copyable, Equatable, Writable):
         var name: String,
         var value: String,
         var expires: Expiration = Expiration(),
-        domain: Optional[String] = Optional[String](None),
-        path: Optional[String] = Optional[String](None),
+        domain: Optional[String] = None,
+        path: Optional[String] = None,
         *,
         secure: Bool = False,
         partitioned: Bool = False,
@@ -132,26 +132,26 @@ struct Cookie(Copyable, Equatable, Writable):
         Returns:
             The complete header value string including all cookie attributes.
         """
-        var header_value = String(self.name, Self.EQUAL, self.value)
+        var header_value = String(self.name, Self._equal, self.value)
         if case .some(expires) = self.expires.http_date_timestamp():
-            header_value.write(Self.SEPERATOR, Self.EXPIRES, Self.EQUAL, expires)
+            header_value.write(Self._separator, Self._expires, Self._equal, expires)
 
         # if self.max_age:
         #     header_value.write(
-        #         Self.SEPERATOR, Self.MAX_AGE, Self.EQUAL, String(self.max_age.value().total_seconds)
+        #         Self._separator, Self.max_age, Self._equal, String(self.max_age.value().total_seconds)
         #     )
-        if self.domain:
-            header_value.write(Self.SEPERATOR, Self.DOMAIN, Self.EQUAL, self.domain.value())
-        if self.path:
-            header_value.write(Self.SEPERATOR, Self.PATH, Self.EQUAL, self.path.value())
+        if case .some(domain) = self.domain:
+            header_value.write(Self._separator, Self._domain, Self._equal, domain)
+        if case .some(path) = self.path:
+            header_value.write(Self._separator, Self._path, Self._equal, path)
         if self.secure:
-            header_value.write(Self.SEPERATOR, Self.SECURE)
+            header_value.write(Self._separator, Self._secure)
         # if self.http_only:
-        #     header_value.write(Self.SEPERATOR, Self.HTTP_ONLY)
+        #     header_value.write(Self._separator, Self.http_only)
         # if self.same_site:
-        #     header_value.write(Self.SEPERATOR, Self.SAME_SITE, Self.EQUAL, String(self.same_site.value()))
+        #     header_value.write(Self._separator, Self.same_site, Self._equal, String(self.same_site.value()))
         if self.partitioned:
-            header_value.write(Self.SEPERATOR, Self.PARTITIONED)
+            header_value.write(Self._separator, Self._partitioned)
         return header_value^
 
     def is_expired(self, now: DateTime) -> Bool:

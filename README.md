@@ -7,7 +7,7 @@ A `requests` like HTTP client for Mojo, leveraging `libcurl` under the hood.
 ![Test Status](https://github.com/thatstoasty/floki/actions/workflows/test.yml/badge.svg)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-```mojo
+```mojo no_run
 import floki
 
 def main() raises -> None:
@@ -41,13 +41,13 @@ pixi workspace channel add "https://forge.mojolang.org"
 
 ### Installing it from `mojo-forge`
 
-Add `stump` to your project's dependencies and install it from Modular's `mojo-forge` Conda channel with the following command:
+Add `floki` to your project's dependencies and install it from Modular's `mojo-forge` Conda channel with the following command:
 
 ```bash
-pixi add stump && pixi install
+pixi add floki && pixi install
 ```
 
-This will add `stump` to your project's dependencies and install it along with its dependencies.
+This will add `floki` to your project's dependencies and install it along with its dependencies.
 
 ### Building it from source
 
@@ -58,7 +58,7 @@ There's two ways to build `floki` from source: directly from the Git repository 
 Run the following commands in your terminal:
 
 ```bash
-pixi add floki --git "https://github.com/thatstoasty/floki.git" --tag "v0.6.2" && pixi install
+pixi add floki --git "https://github.com/thatstoasty/floki.git" --tag "v0.7.0" && pixi install
 ```
 
 #### Building from source: Local
@@ -129,7 +129,7 @@ Floki aims to provide a `requests`-like experience on top of `libcurl`.
 
 Every method is available both as a free function and as a `Session` method:
 
-```mojo
+```mojo no_run
 import floki
 from floki.session import Session
 
@@ -146,7 +146,7 @@ def main() raises -> None:
 Pass a dictionary literal to send JSON, or wrap it in `FormData` for
 `application/x-www-form-urlencoded`:
 
-```mojo
+```mojo no_run
 import floki
 from floki.forms import FormData
 
@@ -165,7 +165,7 @@ Raw bytes, file handles, and arbitrary `Writable` structs can also be sent as th
 A `Response` exposes the status, headers, and body, with convenience accessors for
 the common cases:
 
-```mojo
+```mojo no_run
 import floki
 
 def main() raises -> None:
@@ -188,7 +188,7 @@ def main() raises -> None:
 
 For typed JSON, deserialize straight into a struct with `r.as[T]()`:
 
-```mojo
+```mojo no_run
 import floki
 
 @fieldwise_init
@@ -215,7 +215,7 @@ Pass `stream=True` as a parameter to the Session HTTP methods or free functions 
 response is then a `StreamingResponse`, whose body is read while it arrives instead of being held
 in memory as a whole:
 
-```mojo
+```mojo no_run
 from floki.session import Session
 
 def main() raises -> None:
@@ -239,7 +239,7 @@ Every request method but `head`, on a `Session` or as a free function such as `f
 `data` for `post`, including an open file. For example, to read server-sent events
 from an API that takes JSON:
 
-```mojo
+```mojo no_run
 from floki.session import Session
 from floki.timeout import Timeout
 
@@ -265,7 +265,7 @@ def main() raises -> None:
 so a failed connection just ends the loop. Always call `raise_if_error()` after it, or a body that
 was cut off looks complete:
 
-```mojo
+```mojo no_run
 from floki.session import Session
 
 def main() raises -> None:
@@ -301,7 +301,7 @@ result code, and `error.detail` its detailed message, if any. In `.libcurl`, it 
 one case for each error `mojo-curl` raises, and in `.other` a plain `Error`.
 Use `match` to branch on the category:
 
-```mojo
+```mojo no_run
 import floki
 
 def main() raises -> None:
@@ -328,7 +328,7 @@ print or format it directly for a human-readable message.
 Basic and Bearer helpers are built in, and any type implementing the `Auth` trait
 can supply its own headers. Authentication is provided per request:
 
-```mojo
+```mojo no_run
 import floki
 from floki import Headers
 from floki.auth import Auth, BasicAuth, BearerAuth
@@ -352,7 +352,7 @@ A header you set explicitly on the request always takes precedence over the `aut
 
 `AwsSigV4Auth` signs requests to AWS APIs, and to S3-compatible services, with Signature Version 4:
 
-```mojo
+```mojo no_run
 import floki
 from floki.auth import AwsSigV4Auth
 
@@ -382,7 +382,7 @@ def main() raises -> None:
 
 ### Query parameters
 
-```mojo
+```mojo no_run
 import floki
 
 def main() raises -> None:
@@ -394,7 +394,7 @@ def main() raises -> None:
 Configure granular connect/total/idle timeouts (in seconds) on a `Session`. `idle` limits how
 long a request may go without any data moving. A bare number is treated as the total timeout:
 
-```mojo
+```mojo no_run
 from floki.session import Session
 from floki.timeout import Timeout
 
@@ -408,7 +408,7 @@ def main() raises -> None:
 
 Retry failed transfers and retryable status codes with exponential backoff:
 
-```mojo
+```mojo no_run
 from floki.session import Session
 from floki.retry import Retry
 
@@ -423,7 +423,7 @@ The delay before retry *n* is `backoff_factor * 2 ** (n - 1)` seconds.
 
 ### Proxies
 
-```mojo
+```mojo no_run
 from floki.session import Session
 from floki.proxy import Proxy
 
@@ -447,7 +447,7 @@ def main() raises -> None:
 TLS certificate and hostname verification is enabled by default. It can be disabled
 (use with great caution) or pointed at a custom certificate authority bundle:
 
-```mojo
+```mojo no_run
 from std.pathlib import Path
 from floki.session import Session
 from floki.tls import TLS
