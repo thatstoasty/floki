@@ -269,9 +269,9 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/dnspython-2.9.2-pyh5ded981_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/email-validator-2.4.0-pyh5ded981_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/email_validator-2.4.0-hc364b38_0.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/fastapi-0.170.2-hec8ebb0_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/fastapi-0.170.6-h567bb7f_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/fastapi-cli-0.0.35-pyh5ded981_0.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/fastapi-core-0.170.2-pyh5ded981_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/fastapi-core-0.170.6-pyh5ded981_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/googleapis-common-protos-1.76.0-pyh5ded981_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/h11-0.16.0-pyhcf101f3_1.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/h2-4.4.1-pyhcf101f3_0.conda
@@ -322,7 +322,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/tomli-2.5.0-pyh5ded981_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/traitlets-5.16.1-pyhcf101f3_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/truststore-0.10.5-pyh5ded981_0.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/typer-0.31.0-pyh5ded981_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/typer-0.33.0-pyh5ded981_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/typing-extensions-4.16.0-h69aa097_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/typing-inspection-0.4.5-pyh5ded981_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/typing_extensions-4.16.0-pyhcf101f3_0.conda
@@ -400,9 +400,9 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/dnspython-2.9.2-pyh5ded981_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/email-validator-2.4.0-pyh5ded981_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/email_validator-2.4.0-hc364b38_0.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/fastapi-0.170.2-hec8ebb0_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/fastapi-0.170.6-h567bb7f_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/fastapi-cli-0.0.35-pyh5ded981_0.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/fastapi-core-0.170.2-pyh5ded981_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/fastapi-core-0.170.6-pyh5ded981_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/googleapis-common-protos-1.76.0-pyh5ded981_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/h11-0.16.0-pyhcf101f3_1.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/h2-4.4.1-pyhcf101f3_0.conda
@@ -453,7 +453,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/tomli-2.5.0-pyh5ded981_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/traitlets-5.16.1-pyhcf101f3_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/truststore-0.10.5-pyh5ded981_0.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/typer-0.31.0-pyh5ded981_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/typer-0.33.0-pyh5ded981_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/typing-extensions-4.16.0-h69aa097_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/typing-inspection-0.4.5-pyh5ded981_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/typing_extensions-4.16.0-pyhcf101f3_0.conda
@@ -485,9 +485,9 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/dnspython-2.9.2-pyh5ded981_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/email-validator-2.4.0-pyh5ded981_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/email_validator-2.4.0-hc364b38_0.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/fastapi-0.170.2-hec8ebb0_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/fastapi-0.170.6-h567bb7f_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/fastapi-cli-0.0.35-pyh5ded981_0.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/fastapi-core-0.170.2-pyh5ded981_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/fastapi-core-0.170.6-pyh5ded981_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/googleapis-common-protos-1.76.0-pyh5ded981_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/h11-0.16.0-pyhcf101f3_1.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/h2-4.4.1-pyhcf101f3_0.conda
@@ -538,7 +538,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/tomli-2.5.0-pyh5ded981_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/traitlets-5.16.1-pyhcf101f3_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/truststore-0.10.5-pyh5ded981_0.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/typer-0.31.0-pyh5ded981_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/typer-0.33.0-pyh5ded981_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/typing-extensions-4.16.0-h69aa097_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/typing-inspection-0.4.5-pyh5ded981_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/typing_extensions-4.16.0-pyhcf101f3_0.conda
@@ -2385,11 +2385,11 @@ packages:
   run_exports: {}
   size: 39499
   timestamp: 1762974150770
-- conda: https://conda.anaconda.org/conda-forge/noarch/fastapi-0.170.2-hec8ebb0_0.conda
-  sha256: 05ce4fc31312cd22cd1a9baa65557976a540c07d54c44b575e82605a0e2185fc
-  md5: 7f39f62af174d012039d0c78a554ac77
+- conda: https://conda.anaconda.org/conda-forge/noarch/fastapi-0.170.6-h567bb7f_0.conda
+  sha256: 03938554eaf26dec8b11d9d5418c32fbc61b1f3ef774837a2508c8da7755fc78
+  md5: 99e39006af1f20a0a6b2211b69dc9b85
   depends:
-  - fastapi-core ==0.170.2 pyh5ded981_0
+  - fastapi-core ==0.170.6 pyh5ded981_0
   - email_validator
   - fastapi-cli
   - fastar
@@ -2405,7 +2405,7 @@ packages:
   license: MIT
   run_exports: {}
   size: 5043
-  timestamp: 1798555939147
+  timestamp: 1798641818472
 - conda: https://conda.anaconda.org/conda-forge/noarch/fastapi-cli-0.0.35-pyh5ded981_0.conda
   sha256: f16f57769108c5ca9f48aa19e04b87b2cb88d6eb564d64cb77197e314ec0fe5f
   md5: 6708c0e333af44b499134d682f37453c
@@ -2420,9 +2420,9 @@ packages:
   run_exports: {}
   size: 21000
   timestamp: 1797944774464
-- conda: https://conda.anaconda.org/conda-forge/noarch/fastapi-core-0.170.2-pyh5ded981_0.conda
-  sha256: 63012c3d3247480f2063dea3186279f4f44787c0456174949ee3c08b56211cc8
-  md5: 24e92c42695c090614a8442667f54b49
+- conda: https://conda.anaconda.org/conda-forge/noarch/fastapi-core-0.170.6-pyh5ded981_0.conda
+  sha256: f9cabcde2a82b9886d1912692dd4d7cd8a2f27ac6cd90d3dea0a3fc46067fd26
+  md5: aa51e37ca96f3878e25a05ea6096bcfd
   depends:
   - python >=3.11
   - annotated-doc >=0.0.2
@@ -2449,8 +2449,8 @@ packages:
   - hyperframe !=6.2.0 *_0
   license: MIT
   run_exports: {}
-  size: 134168
-  timestamp: 1798555939147
+  size: 134695
+  timestamp: 1798641818472
 - conda: https://conda.anaconda.org/conda-forge/noarch/googleapis-common-protos-1.76.0-pyh5ded981_0.conda
   sha256: 3bdb01f8f077d761096289e62b16c0df86eca33ac23811e97c24fb64097f2ee0
   md5: 7189e1750f2f7619826bec8e6eaf47c3
@@ -3188,9 +3188,9 @@ packages:
   run_exports: {}
   size: 24467
   timestamp: 1791873594717
-- conda: https://conda.anaconda.org/conda-forge/noarch/typer-0.31.0-pyh5ded981_0.conda
-  sha256: 205fec509adc7fe4db064c1bfc42e3cd836e7681dfd1e52f04111c5f290de85d
-  md5: ce93305fa35bba1769329711f011f536
+- conda: https://conda.anaconda.org/conda-forge/noarch/typer-0.33.0-pyh5ded981_0.conda
+  sha256: ded17878ead20e1290a705942dc92e530a121c55761dd2dc9370011bf3430984
+  md5: c77daa3a3a27947288267e903538f4ab
   depends:
   - annotated-doc >=0.0.2
   - colorama
@@ -3198,11 +3198,12 @@ packages:
   - python >=3.11
   - rich >=13.8.0
   - shellingham >=1.3.0
+  - typing_extensions >=4.6.1
   - python
   license: MIT AND BSD-3-Clause
   run_exports: {}
-  size: 197734
-  timestamp: 1798557915071
+  size: 199654
+  timestamp: 1798641216374
 - conda: https://conda.anaconda.org/conda-forge/noarch/typing-extensions-4.16.0-h69aa097_0.conda
   sha256: b141933ece3518f6d7b75dfb59451e2f26b405a44c18e2518a83e9a02e09315c
   md5: c680b5747e8c4c8f23dca0bb7042a8fc
