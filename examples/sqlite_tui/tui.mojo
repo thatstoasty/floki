@@ -85,7 +85,7 @@ def _is_digit(key: KeyEvent) -> Bool:
     Returns:
         True for `0` through `9` with no modifier held.
     """
-    if key.modifiers != KeyModifiers.none:
+    if key.modifiers != KeyModifiers.NONE:
         return False
     match key.code:
         case .char(char):
@@ -187,7 +187,7 @@ struct Model(Program):
         if (
             _is_char(key)
             and not _is_digit(key)
-            and key.modifiers == KeyModifiers.none
+            and key.modifiers == KeyModifiers.NONE
         ):
             return None
 
