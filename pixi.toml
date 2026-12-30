@@ -22,7 +22,7 @@ all_tests = [{ task = "tests" }, { task = "readme_example_tests" }]
 
 # Linting and Formatting
 [feature.lint.tasks]
-lint_docs = "mojo doc --Werror --diagnose-missing-doc-strings -o /dev/null ./floki"
+lint_docs = "python3 scripts/lint_docs.py"
 check_imports = "python3 scripts/check_unused_imports.py"
 mojo_format = "mojo format floki --line-length 120"
 sort_imports = "isort **/*.mojo -m 3 --line-length 120 --lines-after-imports 2 --trailing-comma"
