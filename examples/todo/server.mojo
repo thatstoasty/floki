@@ -6,10 +6,16 @@ from std.pathlib import Path
 
 
 @fieldwise_init
-struct User(Writable):
+struct User(Defaultable, Writable):
     var id: Int
     var name: String
     var email: String
+
+    def __init__(out self):
+        # slight starts from an empty `User`, and fills in each column.
+        self.id = 0
+        self.name = ""
+        self.email = ""
 
 
 # There's issues with threading and use of sqlite, passing a pointer to the connection

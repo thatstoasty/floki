@@ -69,6 +69,9 @@ def run(args: ArgSet, flags: FlagSet) raises -> None:
             headers["Content-Type"] = "application/json"
         if "Accept" not in headers:
             headers["Accept"] = "application/json"
+    elif body and "Content-Type" not in headers:
+        # Like curl, `-d` sends a form unless told otherwise. Floki sends no type for a plain string.
+        headers["Content-Type"] = "application/x-www-form-urlencoded"
 
     var method = resolve_method(flags, Bool(body))
     var timeout = Timeout()

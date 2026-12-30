@@ -1,8 +1,8 @@
 [workspace]
 authors = ["Mikhail Tavarez <miktavarez@gmail.com>"]
-channels = ["https://conda.modular.com/max", "conda-forge"]
+channels = ["https://conda.modular.com/max", "https://forge.mojolang.org", "conda-forge"]
 name = "server_client"
-platforms = ["osx-arm64", "linux-64", "linux-aarch64"]
+platforms = ["osx-arm64", "linux-64"]
 version = "0.1.0"
 preview = ["pixi-build"]
 
@@ -11,4 +11,4 @@ example = "bash -c 'mojo server.mojo & pid=$! && sleep 3 && mojo client.mojo && 
 
 [dependencies]
 floki = { path = "../.." }
-flare = { git = "https://github.com/ehsanmok/flare.git", tag = "v0.14.0" }
+flare = "==0.14.1"

@@ -1,137 +1,112 @@
-# floki
+# Floki
 
-A `requests` like HTTP client for Mojo, leveraging `libcurl` under the hood.
+An HTTP client for Mojo with a `requests`-like API, built on `libcurl`.
 
 ![Mojo Version](https://img.shields.io/badge/Mojo%F0%9F%94%A5-1.3.0-orange)
 ![Build Status](https://github.com/thatstoasty/floki/actions/workflows/build.yml/badge.svg)
 ![Test Status](https://github.com/thatstoasty/floki/actions/workflows/test.yml/badge.svg)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-```mojo
+```mojo no_run
 import floki
 
 def main() raises -> None:
     var response = floki.get("https://example.com")
-    for pair in response.headers.items():
-        print(pair.key, ": ", pair.value)
+    print(response.status.code)
     print(response.as_text())
 ```
 
-## Adding the `floki` package to your project
-
-### Pre-requisites
-
-You'll need to enable the `pixi-build` preview by adding this to the workspace section of your `pixi.toml` file.
-
-```bash
-preview = ["pixi-build"]
-```
-
-Then, add `"https://prefix.dev/pixi-build-backends"` to the list of channels in your `pixi.toml` file. You can add it with:
-
-```bash
-pixi workspace channel add "https://prefix.dev/pixi-build-backends"
-```
-
-Next, ensure that Modular's `mojo-forge` Conda channel is included in your `Pixi` project's workspace channel list. You can add it with:
-
-```bash
-pixi workspace channel add "https://forge.mojolang.org"
-```
-
-### Installing it from `mojo-forge`
-
-Add `stump` to your project's dependencies and install it from Modular's `mojo-forge` Conda channel with the following command:
-
-```bash
-pixi add stump && pixi install
-```
-
-This will add `stump` to your project's dependencies and install it along with its dependencies.
-
-### Building it from source
-
-There's two ways to build `floki` from source: directly from the Git repository or by cloning the repository locally.
-
-#### Building from source: Git
-
-Run the following commands in your terminal:
-
-```bash
-pixi add floki --git "https://github.com/thatstoasty/floki.git" --tag "v0.6.2" && pixi install
-```
-
-#### Building from source: Local
-
-```bash
-# Clone the repository to your local machine
-git clone https://github.com/thatstoasty/floki.git
-
-# Add the package to your project from the local path
-pixi add -s ./path/to/floki && pixi install
-```
-
-## Configuring library paths
-
-Floki leverages `mojo-curl` as an FFI interface to `libcurl`, which it loads as a dynamic library at runtime. `mojo-curl` looks for `libcurl` in this order:
-
-1. The `LIBCURL_LIB_PATH` compile-time define (`-D LIBCURL_LIB_PATH=...`).
-2. The `LIBCURL_LIB_PATH` environment variable.
-3. The active Pixi environment, via `$CONDA_PREFIX`:
-
-| macOS | Linux |
-| --- | --- |
-| `$CONDA_PREFIX/lib/libcurl.dylib` | `$CONDA_PREFIX/lib/libcurl.so` |
-
-If you run your program through `pixi run` (or inside `pixi shell`), `CONDA_PREFIX` is set and `libcurl` is already in the expected location, so no additional configuration is needed.
-
-### Custom library paths
-
-If you run outside of the Pixi environment, such as a binary compiled with `mojo build`, or want to load a different `libcurl`, point Floki at it with either an **environment variable** or a **compile-time define**.
-
-#### Environment variable
-
-Set `LIBCURL_LIB_PATH` before running your program:
-
-```bash
-mojo build my_program.mojo -o my_program
-LIBCURL_LIB_PATH="/usr/lib/libcurl.so" ./my_program
-```
-
-See [`examples/env_var_loading`](examples/env_var_loading) for a runnable version of this, which builds a binary and runs it with only `LIBCURL_LIB_PATH` to find `libcurl`.
-
-#### Compile-time define
-
-Pass the path as a `-D` flag when compiling or running:
-
-```bash
-mojo build -D LIBCURL_LIB_PATH="/usr/lib/libcurl.so" my_program.mojo -o my_program
-```
-
-The compile-time define takes priority over the environment variable, which takes priority over the Pixi environment.
+**Contents:** [Features](#features) · [Installation](#installation) · [Quick start](#quick-start) ·
+[Requests](#requests) · [Responses](#responses) · [Errors](#errors) · [Sessions](#sessions) ·
+[Streaming](#streaming) · [AWS requests](#aws-requests) · [Library paths](#library-paths) ·
+[Examples](#examples) · [Limitations](#limitations) · [Contributing](#contributing)
 
 ## Features
 
-Floki aims to provide a `requests`-like experience on top of `libcurl`.
+- [All standard HTTP methods](#methods), and the QUERY method.
+- [Request bodies](#request-bodies) from JSON, forms, bytes, files, or your own structs.
+- [Authentication](#authentication) with Basic, Bearer, [AWS SigV4](#aws-requests), or your own scheme.
+- [Responses](#responses) as text, bytes, dynamic JSON, or typed JSON.
+- [Sessions](#sessions) that share cookies, connections, and settings across requests.
+- [Timeouts](#timeouts), [retries](#retries), [proxies](#proxies), and [TLS settings](#tls-verification).
+- [Streaming](#streaming) for large downloads, NDJSON, and server-sent events.
 
-- All standard HTTP methods: `get`, `post`, `put`, `patch`, `delete`, `head`, and `options`.
-- `query` for the QUERY method ([RFC 10008](https://www.rfc-editor.org/rfc/rfc10008.html)): a safe, idempotent request that carries its query in the body.
-- One-shot free functions (`floki.get(...)`) or a reusable `Session` that persists configuration across requests.
-- Request bodies from JSON, form-encoded data, raw bytes, files, or your own structs.
-- Authentication helpers (Basic, Bearer, AWS SigV4) plus a pluggable `Auth` trait for custom schemes.
-- Query parameters, custom headers, and automatic redirect handling.
-- Cookie parsing and a cookie jar.
-- Ergonomic responses: status-class checks, body as text/bytes/typed or dynamic JSON, and case-insensitive headers.
-- Streaming responses: read large downloads, NDJSON and server-sent events while they arrive.
-- Session-level timeout, retry-with-backoff, proxy, and TLS verification controls.
+## Installation
+
+Floki requires Mojo 1.3.0 and [Pixi](https://pixi.sh). It supports macOS on ARM, and Linux on x86-64 and ARM.
+
+### Add the channels
+
+Every install method needs these channels in your Pixi project. The first supplies Mojo, and the second supplies
+Floki's Mojo dependencies:
+
+```bash
+pixi workspace channel add "https://conda.modular.com/max"
+pixi workspace channel add "https://forge.mojolang.org"
+```
+
+Your project also needs `conda-forge`, which `pixi init` adds by default.
+
+### Install from `mojo-forge`
+
+```bash
+pixi add floki
+```
+
+### Build from source
+
+Source builds use a Pixi preview feature. Enable it first:
+
+```bash
+pixi workspace preview add pixi-build
+```
+
+Then add Floki from Git:
+
+```bash
+pixi add floki --git "https://github.com/thatstoasty/floki.git" --tag "v0.7.0"
+```
+
+Or add it from a local clone:
+
+```bash
+git clone https://github.com/thatstoasty/floki.git ../floki
+pixi add floki --path ../floki
+```
+
+## Quick start
+
+This program sends a GET request with query parameters, then sends JSON with a POST request:
+
+```mojo no_run
+import floki
+
+def main() raises -> None:
+    var r = floki.get("https://httpbin.org/get", query_parameters={"q": "mojo"})
+    r.raise_for_status()
+    print(r.as_json()["url"])
+
+    var created = floki.post("https://httpbin.org/post", data={"name": "floki"})
+    created.raise_for_status()
+    print(created.as_text())
+```
+
+Save it as `main.mojo`, and run it in your Pixi environment:
+
+```bash
+pixi run mojo main.mojo
+```
+
+## Requests
 
 ### Methods
 
-Every method is available both as a free function and as a `Session` method:
+Floki has a function for each method: `get`, `post`, `put`, `patch`, `delete`, `head`, `options`, and `query`.
+Each one is also a method of [`Session`](#sessions).
 
-```mojo
+```mojo no_run
 import floki
-from floki.session import Session
+from floki import Session
 
 def main() raises -> None:
     var r = floki.get("https://httpbin.org/get")
@@ -141,54 +116,119 @@ def main() raises -> None:
     var r3 = session.query("https://httpbingo.org/anything", data={"limit": 10})
 ```
 
-### Request bodies: JSON, forms, and more
+`query` sends the QUERY method ([RFC 10008](https://www.rfc-editor.org/rfc/rfc10008.html)). It is a safe, idempotent
+request that carries its query in the body.
 
-Pass a dictionary literal to send JSON, or wrap it in `FormData` for
-`application/x-www-form-urlencoded`:
+### Query parameters and headers
 
-```mojo
+```mojo no_run
 import floki
-from floki.forms import FormData
 
 def main() raises -> None:
-    # JSON body (Content-Type: application/json)
-    var r = floki.post("https://httpbin.org/post", data={"key": "value"})
-
-    # Form-encoded body (Content-Type: application/x-www-form-urlencoded)
-    var r2 = floki.post("https://httpbin.org/post", data=FormData({"key": "value"}))
+    var r = floki.get(
+        "https://httpbin.org/get",
+        query_parameters={"q": "mojo", "page": "1"},
+        headers={"Accept": "application/json"},
+    )
 ```
 
-Raw bytes, file handles, and arbitrary `Writable` structs can also be sent as the body.
+### Request bodies
 
-### Working with responses
+The type of `data` decides what Floki sends:
 
-A `Response` exposes the status, headers, and body, with convenience accessors for
-the common cases:
+| Type of `data` | Body | Default `Content-Type` |
+| --- | --- | --- |
+| Dictionary | JSON | `application/json` |
+| `FormData` | Encoded form fields | `application/x-www-form-urlencoded` |
+| `String`, `Span[Byte]`, or `List[Byte]` | The bytes, unchanged | None |
+| `FileHandle` | The file, from its current position | None |
+| Your own struct | The struct, serialized to JSON | `application/json` |
 
-```mojo
+```mojo no_run
+import floki
+from floki import FormData
+
+@fieldwise_init
+struct Point:
+    var x: Int
+    var y: Int
+
+def main() raises -> None:
+    var url = "https://httpbin.org/post"
+    var json = floki.post(url, data={"key": "value"})
+    var form = floki.post(url, data=FormData({"key": "value"}))
+    var raw = floki.post(url, data="hello".as_bytes(), headers={"Content-Type": "text/plain"})
+    var typed = floki.post(url, data=Point(1, 2))
+
+    with open("data.json", "r") as f:
+        var file = floki.post(url, data=f, headers={"Content-Type": "application/json"})
+```
+
+A `Content-Type` header that you set takes precedence over the default. Set one for bytes and files, because
+Floki does not guess their type.
+
+These defaults match Python's `requests`, with one exception. In `requests`, `data={...}` sends a form. In Floki, it
+sends JSON. Use `FormData` to send a form.
+
+### Authentication
+
+Pass `BasicAuth` or `BearerAuth` as the `auth` argument. For any other scheme, implement the `Auth` trait:
+
+```mojo no_run
+import floki
+from floki import Auth, BasicAuth, BearerAuth, Headers
+
+@fieldwise_init
+struct ApiKeyAuth(Auth):
+    var key: String
+
+    def apply(self, mut headers: Headers):
+        headers["X-Api-Key"] = self.key
+
+def main() raises -> None:
+    var basic = floki.get("https://httpbin.org/basic-auth/user/pass", auth=BasicAuth("user", "pass"))
+    var bearer = floki.get("https://api.example.com/me", auth=BearerAuth("my-token"))
+    var custom = floki.get("https://api.example.com/me", auth=ApiKeyAuth("my-key"))
+```
+
+A header that you set on the request takes precedence over the `auth` argument. To sign requests to AWS, see
+[AWS requests](#aws-requests).
+
+## Responses
+
+A `Response` holds the status, headers, cookies, and body:
+
+```mojo no_run
 import floki
 
 def main() raises -> None:
     var r = floki.get("https://httpbin.org/get")
 
-    # Status checks by class (1xx-5xx), plus the exact `is_ok` (200 only).
-    if r.is_success():        # any 2xx
-        print(r.status.code, r.reason())
-    if r.is_client_error() or r.is_server_error():
-        r.raise_for_status()  # raises HTTPError on a non-2xx response
+    # Status
+    print(r.status.code, r.reason())
+    print(r.is_success())    # True for any 2xx status
+    r.raise_for_status()     # Raises HTTPError unless the status is 2xx
 
-    # Body as text, raw bytes, or JSON.
-    print(r.as_text())                    # StringSpan over the body
-    var data = r.as_json()                # dynamic JSON, e.g. data["url"]
-
-    # Headers are looked up case-insensitively.
-    print(r.content_type())            # value of the Content-Type header
+    # Headers. Names are not case-sensitive.
+    print(r.content_type())
     print(r.header("x-request-id", "<none>"))
+    for pair in r.headers.items():
+        print(pair.key, ": ", pair.value)
+
+    # Body
+    print(r.as_text())           # Raises if the body is not valid UTF-8
+    print(len(r.as_bytes()))
+    print(r.as_json()["url"])
 ```
 
-For typed JSON, deserialize straight into a struct with `r.as[T]()`:
+`is_ok()` is true only for status 200. To check for other kinds of status, use `is_informational()`, `is_redirect()`,
+`is_client_error()`, and `is_server_error()`.
 
-```mojo
+### Typed JSON
+
+`r.as[T]()` deserializes the body into a struct:
+
+```mojo no_run
 import floki
 
 @fieldwise_init
@@ -206,102 +246,33 @@ def main() raises -> None:
     print(todo.id, todo.title)
 ```
 
-`raise_for_status()` treats any 2xx as success, so `201 Created` and `204 No Content`
-do not raise.
+### Cookies
 
-### Streaming responses
+`r.cookies` is a `CookieJar`. To find a cookie, give its name and domain. The path defaults to `/`:
 
-Pass `stream=True` as a parameter to the Session HTTP methods or free functions to return as soon as the status and headers arrive. The
-response is then a `StreamingResponse`, whose body is read while it arrives instead of being held
-in memory as a whole:
-
-```mojo
-from floki.session import Session
+```mojo no_run
+from floki import CookieKey, Session
 
 def main() raises -> None:
     var session = Session()
-    var response = session.get[stream=True]("https://httpbingo.org/drip")
-    response.raise_for_status()
-    while case .some(chunk) = response.next_chunk():
-        print(len(chunk), "bytes")
+    var r = session.get("https://httpbingo.org/cookies/set?theme=dark")
+    if case .some(cookie) = r.cookies.get(CookieKey("theme", domain="httpbingo.org")):
+        print(cookie.value)
+
+    # The session sends the cookie with later requests to the same site.
+    print(session.get("https://httpbingo.org/cookies").as_text())
 ```
 
-| Method | Returns |
-| --- | --- |
-| `next_chunk()` | The bytes that have arrived, or `None` at the end of the body. |
-| `next_line()` | The next line, such as one document of an NDJSON response, or `None`. |
-| `next_event()` | The next server-sent event, or `None`. |
-| `read()` | The rest of the body, e.g. `response.read().as_json()`. |
-| `write_to(path)` | Writes the rest of the body to a file, and returns its size. |
+## Errors
 
-Every request method but `head`, on a `Session` or as a free function such as `floki.get`, takes
-`stream=True`, and with it the same arguments as without, such as
-`data` for `post`, including an open file. For example, to read server-sent events
-from an API that takes JSON:
+Floki reports two kinds of failure:
 
-```mojo
-from floki.session import Session
-from floki.timeout import Timeout
+- **`HTTPError`**: the server responded, but the status was not 2xx. Only `raise_for_status()` raises it.
+- **`RequestError`**: the request failed before a usable response arrived. Every request function can raise it.
 
-def main() raises -> None:
-    var session = Session(timeout=Timeout(connect=5.0, total=30.0, idle=60.0))
-    var response = session.post[stream=True]("https://api.example.com/chat", data={"prompt": "Hello"})
-    response.raise_for_status()
-    while case .some(event) = response.next_event():
-        print(event.event, event.data)
+Use `match` to handle each kind of `RequestError`:
 
-    var updated = session.put[stream=True]("https://api.example.com/chat", data={"prompt": "Hi"})
-```
-
-- These methods raise a `RequestError` if the connection fails, so a body that was cut off
-  does not look complete.
-- `Timeout.total` ends when the headers arrive. Use `Timeout.idle` to limit each wait for more data.
-- Retries stop once the streaming request returns, since part of the body may have been used by then.
-- The session stays usable during a stream, also for other streams, which share its cookies and
-  connections. Use a session and its streams from one thread at a time.
-- The connection is closed when the response is no longer used, or with `close()`.
-
-`chunks()`, `lines()` and `events()` do the same in a `for` loop. Mojo's `for` loops cannot raise,
-so a failed connection just ends the loop. Always call `raise_if_error()` after it, or a body that
-was cut off looks complete:
-
-```mojo
-from floki.session import Session
-
-def main() raises -> None:
-    var session = Session()
-    var response = session.get[stream=True]("https://httpbingo.org/stream/3")
-    response.raise_for_status()
-    for line in response.lines():
-        print(line)
-    response.raise_if_error()
-```
-
-### Handling request errors
-
-When a request fails *before* a usable response comes back — a DNS failure, a refused
-connection, a timeout, a TLS problem — floki raises a `RequestError`. (This is distinct
-from `HTTPError`, which `raise_for_status()` raises when a response *was* received but
-carried a non-2xx status.)
-
-`RequestError` is a union with one case per category of failure:
-
-| Case | Raised when |
-| --- | --- |
-| `.timeout(error)` | The request exceeded its configured timeout. |
-| `.connection(error)` | The server couldn't be reached (DNS failure, refused/dropped connection). |
-| `.tls(error)` | A TLS/SSL handshake or certificate-verification failure. |
-| `.too_many_redirects(error)` | The request followed more redirects than allowed. |
-| `.transport(error)` | Any other transport-level failure. |
-| `.libcurl(error)` | libcurl failed outside the transfer, e.g. it rejected an option or ran out of memory. |
-| `.other(error)` | The request could not be prepared, e.g. its body could not be serialized. |
-
-In the transport cases, `error` is the `CurlError` behind the failure: `error.code` is libcurl's
-result code, and `error.detail` its detailed message, if any. In `.libcurl`, it is a `LibcurlError`, with
-one case for each error `mojo-curl` raises, and in `.other` a plain `Error`.
-Use `match` to branch on the category:
-
-```mojo
+```mojo no_run
 import floki
 
 def main() raises -> None:
@@ -320,41 +291,200 @@ def main() raises -> None:
                 print("Request failed:", e)
 ```
 
-If you don't need to branch on the category, a `RequestError` is `Writable`, so you can
-print or format it directly for a human-readable message.
+If the kind does not matter, print the error directly.
 
-### Authentication
+| Case | Raised when | Type of `error` |
+| --- | --- | --- |
+| `.timeout(error)` | The request exceeded its timeout. | `CurlError` |
+| `.connection(error)` | Floki could not reach the server, or the connection dropped. | `CurlError` |
+| `.tls(error)` | The TLS handshake or certificate check failed. | `CurlError` |
+| `.too_many_redirects(error)` | The request followed more redirects than allowed. | `CurlError` |
+| `.transport(error)` | Any other transfer failure occurred. | `CurlError` |
+| `.libcurl(error)` | `libcurl` failed outside the transfer. For example, it rejected an option. | `LibcurlError` |
+| `.other(error)` | Floki could not prepare the request. For example, the body did not serialize. | `Error` |
 
-Basic and Bearer helpers are built in, and any type implementing the `Auth` trait
-can supply its own headers. Authentication is provided per request:
+For a `CurlError`, `error.code` is the `libcurl` result code. `error.detail` is the detailed message, if there is one.
 
-```mojo
-import floki
-from floki import Headers
-from floki.auth import Auth, BasicAuth, BearerAuth
+## Sessions
+
+Use a `Session` when you send more than one request. Its requests share cookies, open connections, default headers, and
+the settings in this section.
+
+```mojo no_run
+from floki import Session
 
 def main() raises -> None:
-    var r = floki.get("https://httpbin.org/basic-auth/user/pass", auth=BasicAuth("user", "pass"))
-    var r2 = floki.get("https://api.example.com/me", auth=BearerAuth("my-token"))
-
-# Custom scheme: implement `apply` to set whatever headers you need.
-@fieldwise_init
-struct ApiKeyAuth(Auth):
-    var key: String
-
-    def apply(self, mut headers: Headers):
-        headers["X-Api-Key"] = self.key
+    var session = Session(headers={"Accept": "application/json"}, timeout=10)
+    var first = session.get("https://httpbin.org/get")
+    var second = session.get("https://httpbin.org/headers")
 ```
 
-A header you set explicitly on the request always takes precedence over the `auth` argument.
+For a single request, you can pass `timeout`, `retry`, `proxy`, and `tls` to a free function instead. For example:
+`floki.get(url, timeout=10)`.
 
-#### AWS requests
+### Timeouts
 
-`AwsSigV4Auth` signs requests to AWS APIs, and to S3-compatible services, with Signature Version 4:
+All times are in seconds. A bare number sets the total timeout:
 
-```mojo
+```mojo no_run
+from floki import Session, Timeout
+
+def main() raises -> None:
+    var quick = Session(timeout=10)
+    var session = Session(timeout=Timeout(connect=5.0, total=30.0, idle=10.0))
+    var r = session.get("https://example.com")
+```
+
+- `connect` limits the time to connect.
+- `total` limits the whole request.
+- `idle` limits the time that passes without any data.
+
+### Retries
+
+```mojo no_run
+from floki import Retry, Session
+
+def main() raises -> None:
+    var session = Session(
+        retry=Retry(max_retries=3, backoff_factor=0.5, status_forcelist=[500, 502, 503, 504])
+    )
+    var r = session.get("https://example.com")
+```
+
+Floki retries failed transfers and the status codes in `status_forcelist`. The delay before retry *n* is
+`backoff_factor * 2 ** (n - 1)` seconds.
+
+> [!NOTE]
+> Retries apply to every method, including `post`. The server may receive the same request more than once.
+
+### Proxies
+
+```mojo no_run
+from floki import Proxy, Session
+
+def main() raises -> None:
+    var session = Session(proxy=Proxy("http://proxy.example:8080"))
+
+    # With credentials, and hosts that do not use the proxy:
+    var authed = Session(
+        proxy=Proxy(
+            "http://proxy.example:8080",
+            username="user",
+            password="secret",
+            no_proxy=["localhost", "127.0.0.1"],
+        )
+    )
+    var r = session.get("https://example.com")
+```
+
+### TLS verification
+
+Floki checks TLS certificates and host names by default. To trust a private certificate authority, pass its bundle:
+
+```mojo no_run
+from std.pathlib import Path
+from floki import Session, TLS
+
+def main() raises -> None:
+    var session = Session(tls=TLS(ca_bundle=Path("/path/to/ca-bundle.pem")))
+    var r = session.get("https://internal.example.com")
+```
+
+> [!WARNING]
+> `TLS(verify=False)` disables verification. Use it only for tests or on trusted networks.
+
+### Redirects
+
+Sessions follow redirects by default. Set `allow_redirects` on the session, or on one of its requests:
+
+```mojo no_run
+from floki import Session
+
+def main() raises -> None:
+    var session = Session(allow_redirects=False)
+    var r = session.get("https://httpbingo.org/redirect/1")
+    print(r.is_redirect())
+
+    var followed = session.get("https://httpbingo.org/redirect/1", allow_redirects=True)
+    print(followed.url)
+```
+
+The free functions do not accept `allow_redirects`.
+
+## Streaming
+
+Add `[stream=True]` to a request to read the body while it arrives. The request returns a `StreamingResponse` as soon as
+the status and headers arrive:
+
+```mojo no_run
 import floki
-from floki.auth import AwsSigV4Auth
+
+def main() raises -> None:
+    var response = floki.get[stream=True]("https://httpbingo.org/drip")
+    response.raise_for_status()
+    while case .some(chunk) = response.next_chunk():
+        print(len(chunk), "bytes")
+```
+
+Every function and `Session` method except `head` supports streaming. The other arguments stay the same.
+
+| Method | Returns |
+| --- | --- |
+| `next_chunk()` | The bytes that have arrived, or `None` at the end of the body. |
+| `next_line()` | The next line, such as one NDJSON document, or `None`. |
+| `next_event()` | The next server-sent event, or `None`. |
+| `read()` | The rest of the body. For example: `response.read().as_json()`. |
+| `write_to(path)` | The number of bytes written, after it saves the rest of the body to a file. |
+
+These methods raise a `RequestError` if the connection fails.
+
+This example sends JSON and reads server-sent events:
+
+```mojo no_run
+from floki import Session, Timeout
+
+def main() raises -> None:
+    var session = Session(timeout=Timeout(connect=5.0, total=30.0, idle=60.0))
+    var response = session.post[stream=True]("https://api.example.com/chat", data={"prompt": "Hello"})
+    response.raise_for_status()
+    while case .some(event) = response.next_event():
+        print(event.event, event.data)
+```
+
+### Read a stream with a `for` loop
+
+`chunks()`, `lines()`, and `events()` work in a `for` loop:
+
+```mojo no_run
+import floki
+
+def main() raises -> None:
+    var response = floki.get[stream=True]("https://httpbingo.org/stream/3")
+    response.raise_for_status()
+    for line in response.lines():
+        print(line)
+    response.raise_if_error()
+```
+
+> [!WARNING]
+> Always call `raise_if_error()` after the loop. A Mojo `for` loop cannot raise, so a failed connection only ends the
+> loop. Without this call, an incomplete body looks complete.
+
+### Streaming behavior
+
+- **Timeouts:** `Timeout.total` ends when the headers arrive. Use `Timeout.idle` to limit each wait for more data.
+- **Retries:** these stop when the request returns, because your program may have used part of the body.
+- **Sessions:** you can send other requests, including other streams, while a stream is open. Use a session and its
+  streams from one thread at a time.
+- **Closing:** the connection closes when the response is no longer used, or when you call `close()`.
+
+## AWS requests
+
+`AwsSigV4Auth` signs requests to AWS and to S3-compatible services with Signature Version 4:
+
+```mojo no_run
+import floki
+from floki import AwsSigV4Auth
 
 def main() raises -> None:
     # Reads AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN and AWS_REGION.
@@ -375,114 +505,78 @@ def main() raises -> None:
         _ = floki.put("https://my-bucket.s3.us-east-1.amazonaws.com/photo.jpg", data=f, auth=s3)
 ```
 
-- Signed requests do not follow redirects unless the request passes `allow_redirects=True`, since the session
-  token would be sent to the new host.
-- To send a file to a service other than S3, set the `X-Amz-Content-Sha256` header to the hex SHA-256 of its contents.
-- It cannot be used with `Session(path_as_is=True)`, and does not create presigned URLs.
+- **Redirects:** signed requests do not follow redirects, because the new host would receive the session token. To
+  follow them, pass `allow_redirects=True` to a `Session` method.
+- **Files:** to send a file to a service other than S3, set the `X-Amz-Content-Sha256` header to the hex SHA-256 of its
+  contents.
+- **Not supported:** `AwsSigV4Auth` does not work with `Session(path_as_is=True)`, and does not create presigned URLs.
 
-### Query parameters
+## Library paths
 
-```mojo
-import floki
+Floki loads `libcurl` at runtime through `mojo-curl`. Programs that you run with `pixi run` or in `pixi shell` need no
+setup.
 
-def main() raises -> None:
-    var r = floki.get("https://httpbin.org/get", query_parameters={"q": "mojo", "page": "1"})
+Set the path yourself in two cases: you run outside the Pixi environment, or you want a different `libcurl`. For
+example, a binary from `mojo build` may run outside the environment. `mojo-curl` checks these locations in order:
+
+1. The `LIBCURL_LIB_PATH` compile-time define.
+2. The `LIBCURL_LIB_PATH` environment variable.
+3. The active Pixi environment: `$CONDA_PREFIX/lib/libcurl.dylib` on macOS, or `$CONDA_PREFIX/lib/libcurl.so` on Linux.
+
+To set the path when you run the program:
+
+```bash
+mojo build my_program.mojo -o my_program
+LIBCURL_LIB_PATH="/usr/lib/libcurl.so" ./my_program
 ```
 
-### Timeouts
+To set the path when you compile the program:
 
-Configure granular connect/total/idle timeouts (in seconds) on a `Session`. `idle` limits how
-long a request may go without any data moving. A bare number is treated as the total timeout:
-
-```mojo
-from floki.session import Session
-from floki.timeout import Timeout
-
-def main() raises -> None:
-    var session = Session(timeout=Timeout(connect=5.0, total=30.0, idle=10.0))
-    var quick = Session(timeout=10)  # 10 second total timeout
-    var r = session.get("https://example.com")
+```bash
+mojo build -D LIBCURL_LIB_PATH="/usr/lib/libcurl.so" my_program.mojo -o my_program
 ```
 
-### Retries with backoff
+See [`examples/env_var_loading`](examples/env_var_loading) for a complete example.
 
-Retry failed transfers and retryable status codes with exponential backoff:
+## Examples
 
-```mojo
-from floki.session import Session
-from floki.retry import Retry
+| Example | Shows |
+| --- | --- |
+| [`request.mojo`](examples/request.mojo) | Common requests and responses |
+| [`error_handling.mojo`](examples/error_handling.mojo) | Each kind of `RequestError` |
+| [`streaming.mojo`](examples/streaming.mojo) | Server-sent events, NDJSON, and downloads |
+| [`flurl`](examples/flurl) | A small `curl`-like command-line tool |
+| [`server_client`](examples/server_client) | A client and a local server |
+| [`todo`](examples/todo) | A client for a server that uses SQLite |
+| [`sqlite_tui`](examples/sqlite_tui) | A terminal interface that looks up users |
+| [`env_var_loading`](examples/env_var_loading) | A binary that finds `libcurl` through an environment variable |
 
-def main() raises -> None:
-    var session = Session(
-        retry=Retry(max_retries=3, backoff_factor=0.5, status_forcelist=[500, 502, 503, 504])
-    )
-    var r = session.get("https://example.com")
+![The flurl example sends requests from a terminal](examples/flurl/flurl.gif)
+
+## Limitations
+
+- **File uploads:** Floki does not support `multipart/form-data`. You can send a file as the whole request body.
+- **Text encoding:** `as_text()` supports only UTF-8, and ignores the charset in `Content-Type`. Use `as_bytes()` for
+  other encodings.
+- **Compression:** Floki has no option to request and decompress gzip or deflate responses.
+- **Repeated headers:** Floki joins the values with a comma. For `Set-Cookie`, use `r.cookies`.
+
+## Contributing
+
+Floki is a hobby project. Issues and pull requests are welcome, and you are free to fork it. `libcurl` has many features
+that Floki does not test yet, so reports of bugs and edge cases are especially useful.
+
+To run the tests:
+
+```bash
+pixi run tests
 ```
 
-The delay before retry *n* is `backoff_factor * 2 ** (n - 1)` seconds.
+These changes would also help:
 
-### Proxies
+- Add support for the features in [Limitations](#limitations).
+- Make cookie parsing faster.
 
-```mojo
-from floki.session import Session
-from floki.proxy import Proxy
+## License
 
-def main() raises -> None:
-    var session = Session(proxy=Proxy("http://proxy.example:8080"))
-
-    # With credentials and a bypass list:
-    var authed = Session(
-        proxy=Proxy(
-            "http://proxy.example:8080",
-            username="user",
-            password="secret",
-            no_proxy=["localhost", "127.0.0.1"],
-        )
-    )
-    var r = session.get("https://example.com")
-```
-
-### TLS verification
-
-TLS certificate and hostname verification is enabled by default. It can be disabled
-(use with great caution) or pointed at a custom certificate authority bundle:
-
-```mojo
-from std.pathlib import Path
-from floki.session import Session
-from floki.tls import TLS
-
-def main() raises -> None:
-    # Disable verification — only for testing or trusted networks.
-    var insecure = Session(tls=TLS(verify=False))
-
-    # Use a custom CA bundle (e.g. a private PKI or self-signed cert).
-    var custom = Session(tls=TLS(ca_bundle=Path("/path/to/ca-bundle.pem")))
-    var r = custom.get("https://internal.example.com")
-```
-
-> `timeout`, `retry`, `proxy`, and `tls` are also accepted directly by the free
-> functions (e.g. `floki.get(url, timeout=10)`), which forward them to the one-shot
-> `Session` they create internally.
-
-## TODO
-
-### TODO: Features
-
-- Free functions for streaming.
-- `multipart/form-data` file uploads (files=): today only `x-www-form-urlencoded` is supported, so real file uploads aren't possible.
-- Response encoding awareness: `as_text()` assumes UTF-8 and raises otherwise; it ignores the charset in `Content-Type`. At minimum, expose a lossy decode fallback.
-- `Accept-Encoding` / transparent decompression: ability to set it so gzip/deflate responses come back decoded (libcurl does this if you enable it).
-- Multi-value response headers: Headers wraps `Dict[String, String]`, so repeated headers collapse (`Set-Cookie` is handled separately by the jar, but others are lost).
-- Add support for passing Dict data to session methods. Just passing a dict literal is a little limiting. I've tried, but it gets very hairy trying to convert it to an emberjson Value object.
-
-### TODO: Optimizations
-
-- Cleanup cookie parsing code, it seems pretty slow.
-- I should update `mojo-curl` bindings to indicate which Easy handle methods mutate the handle. It's deceptive that they're all marked as borrowing self immutably, because it can update the Easy handle's internal state via FFI.
-
-### TODO: Bugs
-
-- Sus out the myriad of bugs and edge cases that may arise as libcurl and requests can do A LOT of things, that I've never used before. Please open issues and open PRs to help address these gaps where possible.
-
-Reminder, this is a hobby project! You're free to fork it and make changes as you see fit.
+Floki uses the [MIT License](LICENSE).

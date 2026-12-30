@@ -128,7 +128,7 @@ struct FileContent(Defaultable, Equatable, Writable):
 
 
 def test_post_file() raises -> None:
-    with open("test/data/file.json", "r") as f:
+    with open("test/integration/data/file.json", "r") as f:
         var session = Session()
         var response = session.post(
             String(TEST_ENDPOINT, "/post"),
@@ -179,7 +179,7 @@ struct UpdateResponse(Defaultable, Equatable, Writable):
 
 
 def test_put_file() raises -> None:
-    with open("test/data/update.json", "r") as f:
+    with open("test/integration/data/update.json", "r") as f:
         var session = Session()
         var response = session.put(
             String(TEST_ENDPOINT, "/put"),
@@ -212,7 +212,7 @@ def test_patch() raises -> None:
 
 
 def test_patch_file() raises -> None:
-    with open("test/data/update.json", "r") as f:
+    with open("test/integration/data/update.json", "r") as f:
         var session = Session()
         var response = session.patch(
             String(TEST_ENDPOINT, "/patch"),

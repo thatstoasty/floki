@@ -5,7 +5,7 @@ from floki.http import Status
 from floki.retry import Retry
 from floki.session import Session
 from harness import run_suite
-from std.os import getenv, remove, setenv, unsetenv
+from std.os import getenv, makedirs, remove, setenv, unsetenv
 from std.pathlib import Path
 from std.subprocess import run
 from std.testing import TestSuite, assert_equal, assert_false, assert_raises, assert_true
@@ -15,7 +15,7 @@ comptime SERVER = "FLOKI_SIGV4_SERVER"
 """The environment variable with the local server's base URL."""
 comptime SECRET = "secret/with:odd+chars"
 """The secret access key that `sigv4_server.py` checks signatures with."""
-comptime FILE = "test/data/file.txt"
+comptime FILE = "test/integration/data/file.txt"
 """A file to send."""
 
 
@@ -222,7 +222,9 @@ def test_from_env() raises -> None:
 
 
 def main() raises -> None:
-    var port = run("python3 test/sigv4_server.py").strip()
+    # The tests write files there.
+    makedirs("build", exist_ok=True)
+    var port = run("python3 test/integration/sigv4_server.py").strip()
     _ = setenv(SERVER, String("http://127.0.0.1:", port))
     _ = setenv("FLOKI_SIGV4_FILE", String("build/sigv4-", port, ".bin"))
     try:

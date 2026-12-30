@@ -56,29 +56,29 @@ def test_303_is_followed_with_a_get() raises -> None:
 def test_file_is_sent_again_after_a_redirect() raises -> None:
     var session = Session()
     var content: String
-    with open("test/data/file.json", "r") as f:
+    with open("test/integration/data/file.json", "r") as f:
         content = f.read()
     var headers = {"Content-Type": "text/plain"}
-    with open("test/data/file.json", "r") as f:
+    with open("test/integration/data/file.json", "r") as f:
         _assert_echo(session.put(REDIRECT + "307", data=f, headers=headers.copy()), "PUT", content)
-    with open("test/data/file.json", "r") as f:
+    with open("test/integration/data/file.json", "r") as f:
         _assert_echo(session.post(REDIRECT + "307", data=f, headers=headers.copy()), "POST", content)
-    with open("test/data/file.json", "r") as f:
+    with open("test/integration/data/file.json", "r") as f:
         _assert_echo(session.query(REDIRECT + "302", data=f, headers=headers^), "QUERY", content)
 
 
 def test_file_is_sent_again_on_retry() raises -> None:
     var session = Session(retry=_retry_once_on_success())
     var content: String
-    with open("test/data/file.json", "r") as f:
+    with open("test/integration/data/file.json", "r") as f:
         content = f.read()
-    with open("test/data/file.json", "r") as f:
+    with open("test/integration/data/file.json", "r") as f:
         _assert_echo(session.post(ECHO, data=f, headers={"Content-Type": "text/plain"}), "POST", content)
 
 
 def test_retried_file_starts_where_the_first_attempt_did() raises -> None:
     var session = Session(retry=_retry_once_on_success())
-    with open("test/data/file.json", "r") as f:
+    with open("test/integration/data/file.json", "r") as f:
         _ = f.seek(5)
         var rest = f.read()
         _ = f.seek(5)

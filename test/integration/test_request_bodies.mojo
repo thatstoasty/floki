@@ -34,6 +34,46 @@ def _echoed_header(response: floki.Response, name: String) raises -> String:
             raise Error("Expected string.")
 
 
+def _assert_no_content_type(response: floki.Response) raises:
+    assert_equal(response.status, Status.OK)
+    assert_false('"Content-Type"' in response.as_text(), String(response.as_text()))
+
+
+def test_untyped_bodies_send_no_content_type() raises -> None:
+    # libcurl used to label these `application/x-www-form-urlencoded`. Python's `requests` sends no type either.
+    var body = String("hello")
+    var session = Session()
+    _assert_no_content_type(session.post(ECHO, data=body))
+    _assert_no_content_type(session.post(ECHO, data=body.as_bytes()))
+    _assert_no_content_type(session.post(ECHO, data=_binary_payload()))
+    _assert_no_content_type(session.put(ECHO, data=body.as_bytes()))
+    _assert_no_content_type(session.patch(ECHO, data=body.as_bytes()))
+    _assert_no_content_type(session.query(ECHO, data=body.as_bytes()))
+    _assert_no_content_type(floki.post(ECHO, data=body))
+
+
+def test_untyped_files_send_no_content_type() raises -> None:
+    var session = Session()
+    with open("test/integration/data/file.txt", "r") as file:
+        _assert_no_content_type(session.post(ECHO, data=file))
+        _assert_no_content_type(session.put(ECHO, data=file))
+        _assert_no_content_type(session.patch(ECHO, data=file))
+
+
+def test_untyped_streamed_request_sends_no_content_type() raises -> None:
+    var session = Session()
+    var stream = session.post[stream=True](ECHO, data="hello".as_bytes())
+    stream.raise_for_status()
+    var body = stream.read()
+    assert_false('"Content-Type"' in body.as_text(), String(body.as_text()))
+
+
+def test_session_content_type_applies_to_untyped_bodies() raises -> None:
+    var session = Session(headers={"content-type": "text/plain"})
+    var response = session.post(ECHO, data="hello".as_bytes())
+    assert_equal(_echoed_header(response, "Content-Type"), "text/plain")
+
+
 def test_put_mutable_span_sends_raw_bytes() raises -> None:
     # A mutable span used to resolve to the generic JSON overload and arrive as `[0,1,255]`.
     var payload = _binary_payload()
@@ -71,11 +111,11 @@ def test_none_sends_an_empty_body() raises -> None:
     assert_equal(response.status, Status.OK)
     assert_equal(_echoed_data(response), "")
     assert_equal(_echoed_header(response, "Content-Length"), "0")
-    # Not JSON: libcurl's default for a POST, as for any other body whose type is not known.
-    assert_equal(_echoed_header(response, "Content-Type"), "application/x-www-form-urlencoded")
+    # Not JSON, nor libcurl's default for a POST.
+    _assert_no_content_type(response)
     var empty = List[Byte]()
     var from_span = session.post(ECHO, data=Span(empty))
-    assert_equal(_echoed_header(from_span, "Content-Type"), "application/x-www-form-urlencoded")
+    _assert_no_content_type(from_span)
     assert_equal(_echoed_header(floki.put(ECHO, data=None), "Content-Length"), "0")
     assert_equal(session.send[.head](String(TEST_ENDPOINT, "/head"), {}, None).status, Status.OK)
     # The literal's type is not `NoneType`, so both have to work.
