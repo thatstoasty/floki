@@ -1,5 +1,5 @@
 import floki
-from floki import Status
+from floki import FormData, Status
 
 
 def main() raises -> None:
@@ -36,11 +36,8 @@ def main() raises -> None:
 
     # More complicated POST requests
 
-    ## Form encoded data by default
-    # TODO: Floki does not currently support converting dicts to form-encoded data
-    # so you have to do it manually for now. This should be added as a feature in the future.
-    # r = floki.post("https://httpbin.org/post", data={"key1": "value1", "key2": "value2"})
-    r = floki.post("https://httpbin.org/post", data="key1=value1&key2=value2".as_bytes())
+    ## Form encoded data
+    r = floki.post("https://httpbin.org/post", data=FormData({"key1": "value1", "key2": "value2"}))
     print(r.as_text())
 
     ## Send json data

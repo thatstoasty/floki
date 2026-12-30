@@ -392,6 +392,14 @@ def _configure[
     # The list is made last, as it must be freed: nothing else may fail while it is held.
     var header_list = CurlList(headers._inner)
 
+    if "Content-Type" not in headers:
+        # libcurl would call the body a form, whatever it holds. A header with no value stops it from adding its own.
+        try:
+            header_list.append(String("Content-Type:"))
+        except e:
+            header_list^.free()
+            raise RequestError(e^)
+
     try:
         # The easy handle takes ownership of the list, and frees it when it is reset.
         _ = easy.http_headers(header_list^)
